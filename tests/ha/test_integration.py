@@ -40,7 +40,7 @@ def _states(hass: HomeAssistant) -> None:
     hass.states.async_set("number.hc1_designtemp", "55", {"min": 30, "max": 90, "step": 1})
 
 
-async def test_config_flow(hass: HomeAssistant, recorder_mock) -> None:
+async def test_config_flow(hass: HomeAssistant) -> None:
     """Walk through all steps."""
     _states(hass)
     result = await hass.config_entries.flow.async_init(
@@ -91,7 +91,7 @@ async def test_config_flow(hass: HomeAssistant, recorder_mock) -> None:
     assert data["rooms"]["sensor.room_2"]["extra_heat"] is True
 
 
-async def test_setup_without_statistics(hass: HomeAssistant, recorder_mock) -> None:
+async def test_setup_without_statistics(hass: HomeAssistant) -> None:
     """Without data: entities exist, recommendation says so, repairs created."""
     _states(hass)
     entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
