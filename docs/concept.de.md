@@ -161,6 +161,14 @@ Die Sensoren sind die Basis; erlebbar wird es über eine **eigene Seite in der H
 - **Gestaltung:** passt sich HA-Theme hell/dunkel an, Handy und Desktop, sanfte Animationen (abschaltbar, respektiert „Bewegung reduzieren“), Farben nie die einzige Information (Barrierefreiheit), Texte de/en.
 - Vor dem Bau: **klickbarer Design-Entwurf** zur Abstimmung.
 
+### 3a.1 Sprache, Einheiten und Formate
+- **Sprache folgt automatisch Home Assistant** (Sprache im Benutzerprofil, je Nutzer verschieden möglich) – für Einrichtung, Entitätsnamen, Reparatur-Hinweise (offizielles Übersetzungssystem `translations/<sprache>.json`) und die eigene Seitenleisten-Seite (liest die HA-Sprache, eigene Sprachdateien).
+- **Start:** Deutsch und Englisch; Englisch als Rückfall für fehlende Texte. Weitere Sprachen (z. B. Niederländisch, Französisch, Polnisch, Skandinavisch – starke Wärmepumpen-Märkte) per Beitrag aus der Community: eine Datei je Sprache, Anleitung in CONTRIBUTING.
+- **Einheiten folgen dem HA-Einheitensystem:** °C oder °F, kWh; intern wird immer in °C gerechnet. Heizkurven-Werte (K/K) und Empfehlungen werden passend umgerechnet.
+- **Zahlen- und Datumsformat** nach HA-Einstellung (Komma/Punkt, 24h/12h).
+- Hersteller-Begriffe der Heizkurve (z. B. „Auslegung/Anhebung“, „Neigung/Niveau“) stehen in den Hersteller-Profilen je Sprache.
+- Texte in Code und Oberfläche nie fest verdrahtet, damit jede Sprache vollständig möglich ist.
+
 ## 4. Architektur
 
 - **Custom Integration** `custom_components/heat_curve_advisor/`, Python, async.
@@ -168,6 +176,7 @@ Die Sensoren sind die Basis; erlebbar wird es über eine **eigene Seite in der H
 - Config Flow + Options Flow, Entity-Selektoren, `translations/de.json` + `en.json`, Diagnose-Download (`diagnostics.py`, ohne Entitätsnamen-Werte, die privat sein könnten → anonymisiert).
 - Tests mit `pytest-homeassistant-custom-component`; Analyse-Tests mit anonymisierten Referenzdaten einer Referenzanlage (Ergebnisse oben als Soll-Werte). Im Repo **kein** Bezug zur Herkunft: keine Namen, Pfade, Links, IPs, URLs, Entitäts-IDs der Referenzanlage.
 - HACS-tauglich: `hacs.json`, `manifest.json` (Version, `iot_class: calculated`, Codeowner), GitHub Actions: hassfest, HACS-Validierung, pytest, ruff.
+- Mehrsprachigkeit (3a.1): HA-Übersetzungssystem für Backend, eigene Sprachdateien fürs Frontend nach `hass.language`, Einheiten über `hass.config.units`.
 - Oberfläche (3a): Frontend in TypeScript/Lit (wie HA selbst), gebündelt in der Integration; Seitenleisten-Panel über `panel_custom`, Karte wird mit ausgeliefert. Daten per WebSocket-Befehlen der Integration (keine Extra-Abfragen der Datenbank im Browser).
 
 ## 5. Fahrplan
