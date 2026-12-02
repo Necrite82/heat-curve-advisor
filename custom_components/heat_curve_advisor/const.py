@@ -1,0 +1,60 @@
+"""Constants for Heat Curve Advisor."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Final
+
+DOMAIN: Final = "heat_curve_advisor"
+
+UPDATE_INTERVAL: Final = timedelta(hours=1)
+VIRTUAL_WRITE_INTERVAL: Final = timedelta(minutes=5)
+VIRTUAL_STALE_AFTER: Final = timedelta(minutes=30)
+
+# Config keys
+CONF_OUTDOOR: Final = "outdoor"
+CONF_OUTDOOR_DAMPED: Final = "outdoor_damped"
+CONF_EMITTER: Final = "emitter"
+CONF_FLOW_TARGET: Final = "flow_target"
+CONF_FLOW_ACTUAL: Final = "flow_actual"
+CONF_RETURN: Final = "return_temp"
+CONF_MAX_FLOW: Final = "max_flow"
+CONF_CURVE_MODEL: Final = "curve_model"
+CONF_CURVE_PARAMS: Final = "curve_params"
+CONF_CURVE_ENTITIES: Final = "curve_entities"
+CONF_HEAT_HEATING: Final = "heat_heating"
+CONF_ELEC_HEATING: Final = "elec_heating"
+CONF_HEAT_DHW: Final = "heat_dhw"
+CONF_ELEC_DHW: Final = "elec_dhw"
+CONF_FLAG_ENTITIES: Final = "flag_entities"
+CONF_ROOMS: Final = "rooms"
+CONF_ROOM_TARGET: Final = "target"
+CONF_ROOM_WEIGHT: Final = "weight"
+CONF_ROOM_EXTRA_HEAT: Final = "extra_heat"
+CONF_LOOKBACK_DAYS: Final = "lookback_days"
+CONF_NIGHT_START: Final = "night_start"
+CONF_NIGHT_END: Final = "night_end"
+CONF_MAX_VALID_ROOM: Final = "max_valid_room"
+CONF_VIRTUAL_ROOMS: Final = "virtual_rooms"
+CONF_VIRTUAL_WRITE: Final = "virtual_write"
+CONF_VIRTUAL_TARGET: Final = "virtual_target"
+CONF_VIRTUAL_ACCEPT: Final = "virtual_accept_risk"
+
+EMITTERS: Final = ["radiators", "underfloor", "mixed", "fan_coils"]
+CURVE_MODELS: Final = ["buderus", "viessmann", "vaillant", "points", "none"]
+
+# Parameters asked for per curve model: adjustable ones (with optional
+# entity) and fixed reference values.
+CURVE_FIELDS: Final[dict[str, tuple[list[str], list[str]]]] = {
+    "buderus": (["design", "footpoint", "offset"], ["t_design"]),
+    "viessmann": (["slope", "level"], ["room_set"]),
+    "vaillant": (["curve", "room_set"], []),
+    "points": (["vl_cold", "vl_warm"], ["t_cold", "t_warm"]),
+    "none": ([], []),
+}
+
+DEFAULT_LOOKBACK_DAYS: Final = 60
+DEFAULT_MAX_FLOW: Final = 55.0
+DEFAULT_ROOM_TARGET: Final = 21.0
+
+STORAGE_VERSION: Final = 1

@@ -26,9 +26,21 @@ A Home Assistant custom integration that analyses how well the **heating curve o
 
 See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
 
-## Installation
+## Installation (beta)
 
-Not yet available. Once the first beta is released it can be added to HACS as a custom repository.
+1. HACS → three dots → *Custom repositories* → add this repository's URL, type *Integration*.
+2. Install **Heat Curve Advisor**, restart Home Assistant.
+3. *Settings → Devices & services → Add integration → Heat Curve Advisor*. Suggestions for your entities are pre-filled – please check them.
+
+The first useful results need about one to two weeks of heating data (long-term statistics). Nothing is changed on your heating system.
+
+### What version 0.1 provides
+
+- Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
+- Buttons: "I changed the heating curve" (starts an observation period), "Recalculate now"
+- Optional virtual room sensor; writing it to the controller only after explicit opt-in with risk acceptance, plus a switch to stop immediately
+- Repairs for sensors without long-term statistics, anonymised diagnostics
+- Curve models: Bosch/Buderus, Viessmann, Vaillant (approximation), two-point curves, unknown
 
 ## Contributing
 

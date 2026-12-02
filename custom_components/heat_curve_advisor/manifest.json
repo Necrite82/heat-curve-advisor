@@ -1,0 +1,13 @@
+{
+  "domain": "heat_curve_advisor",
+  "name": "Heat Curve Advisor",
+  "codeowners": ["@Necrite82"],
+  "config_flow": true,
+  "dependencies": ["recorder"],
+  "documentation": "https://github.com/Necrite82/heat-curve-advisor",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/Necrite82/heat-curve-advisor/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

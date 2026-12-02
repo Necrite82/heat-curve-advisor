@@ -1,0 +1,113 @@
+"""Config flow, setup and diagnostics."""
+
+from __future__ import annotations
+
+from homeassistant import config_entries
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
+from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+from custom_components.heat_curve_advisor.const import DOMAIN
+from custom_components.heat_curve_advisor.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+
+TEMP = {"device_class": "temperature", "unit_of_measurement": "°C", "state_class": "measurement"}
+ENERGY = {"device_class": "energy", "unit_of_measurement": "kWh", "state_class": "total_increasing"}
+
+CONFIG = {
+    "outdoor": "sensor.boiler_outdoortemp",
+    "emitter": "radiators",
+    "flow_target": "sensor.thermostat_hc1_targetflowtemp",
+    "max_flow": 60,
+    "curve_model": "buderus",
+    "curve_params": {"design": 55, "footpoint": 25, "offset": 0, "t_design": -10},
+    "curve_entities": {},
+    "rooms": {
+        "sensor.room_1": {"name": "Room 1", "target": 21, "weight": 1, "extra_heat": False},
+    },
+}
+
+
+def _states(hass: HomeAssistant) -> None:
+    hass.states.async_set("sensor.boiler_outdoortemp", "3.0", TEMP)
+    hass.states.async_set("sensor.thermostat_dampedoutdoortemp", "3.5", TEMP)
+    hass.states.async_set("sensor.thermostat_hc1_targetflowtemp", "45", TEMP)
+    hass.states.async_set("sensor.boiler_nrgsuppheating", "1000", ENERGY)
+    hass.states.async_set("sensor.room_1", "21.0", TEMP)
+    hass.states.async_set("sensor.room_2", "20.5", TEMP)
+
+
+async def test_config_flow(hass: HomeAssistant, recorder_mock) -> None:
+    """Walk through all steps."""
+    _states(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"name": "House", "outdoor": "sensor.boiler_outdoortemp"},
+    )
+    assert result["step_id"] == "circuit"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "emitter": "radiators",
+            "flow_target": "sensor.thermostat_hc1_targetflowtemp",
+            "max_flow": 60,
+            "curve_model": "buderus",
+        },
+    )
+    assert result["step_id"] == "curve"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"design": 55, "footpoint": 25, "offset": 1, "t_design": -10},
+    )
+    assert result["step_id"] == "energy"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"heat_heating": "sensor.boiler_nrgsuppheating"}
+    )
+    assert result["step_id"] == "rooms"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"rooms": ["sensor.room_1", "sensor.room_2"]}
+    )
+    assert result["step_id"] == "room"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"target": 21, "weight": 1, "extra_heat": False}
+    )
+    assert result["step_id"] == "room"
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"target": 21, "weight": 1, "extra_heat": True}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "House"
+    data = result["data"]
+    assert data["curve_params"]["offset"] == 1
+    assert data["rooms"]["sensor.room_2"]["extra_heat"] is True
+
+
+async def test_setup_without_statistics(hass: HomeAssistant, recorder_mock) -> None:
+    """Without data: entities exist, recommendation says so, repairs created."""
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    state = hass.states.get("sensor.house_recommendation")
+    assert state is not None
+    assert state.state == "insufficient_data"
+    issues = ir.async_get(hass).issues
+    assert any(i[1].startswith("no_statistics_") for i in issues)
+
+    diag = await async_get_config_entry_diagnostics(hass, entry)
+    text = str(diag)
+    assert "sensor.room_1" not in text
+    assert "Room 1" not in text
+    assert diag["result"]["recommendation"]["status"] == "insufficient_data"
+
+    assert await hass.config_entries.async_unload(entry.entry_id)

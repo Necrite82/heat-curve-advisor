@@ -1,0 +1,248 @@
+"""Sensors of Heat Curve Advisor."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorEntityDescription,
+    SensorStateClass,
+)
+from homeassistant.const import EntityCategory, UnitOfPower, UnitOfTemperature
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+from .analysis.engine import AnalysisResult
+from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
+from .entity import HeatCurveEntity
+
+
+@dataclass(frozen=True, kw_only=True)
+class HeatCurveSensorDescription(SensorEntityDescription):
+    """Describes a sensor computed from the analysis result."""
+
+    value_fn: Callable[[AnalysisResult], Any]
+    attrs_fn: Callable[[AnalysisResult], dict[str, Any]] | None = None
+
+
+def _r(value: float | None, digits: int = 2) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def _building_attrs(res: AnalysisResult) -> dict[str, Any]:
+    b = res.building
+    if b is None:
+        return {}
+    return {
+        "quality": b.quality,
+        "days": b.fit.n,
+        "r2": round(b.fit.r2, 2),
+        "outdoor_min": round(b.fit.x_min, 1),
+        "outdoor_max": round(b.fit.x_max, 1),
+        "estimated_from_electricity": b.estimated,
+    }
+
+
+def _curve_attrs(res: AnalysisResult) -> dict[str, Any]:
+    c = res.curve
+    if c is None:
+        return {}
+    return {
+        "quality": c.quality,
+        "hours": c.fit.n,
+        "r2": round(c.fit.r2, 2),
+        "intercept": round(c.fit.intercept, 1),
+        "slope": round(c.fit.slope, 2),
+        "outdoor_min": round(c.fit.x_min, 1),
+        "outdoor_max": round(c.fit.x_max, 1),
+        "used_from": res.hours_used_from.isoformat() if res.hours_used_from else None,
+    }
+
+
+def _rooms_attrs(res: AnalysisResult) -> dict[str, Any]:
+    return {
+        "rooms": [
+            {
+                "name": r.config.name,
+                "slope_k_per_k": _r(r.slope),
+                "expected_at_minus_10": _r(r.predict(-10), 1),
+                "deviation_at_minus_10": _r(r.error(-10), 1),
+                "extra_heat": r.config.extra_heat,
+                "quality": r.quality,
+            }
+            for r in res.rooms
+        ]
+    }
+
+
+def _rec_attrs(res: AnalysisResult) -> dict[str, Any]:
+    rec = res.recommendation
+    return {
+        "kind": rec.kind,
+        "flow_change_at_plus_5": rec.d_warm,
+        "flow_change_at_minus_10": rec.d_cold,
+        "parameters_old": rec.params_old,
+        "parameters_new": rec.params_new,
+        "cost_change_percent": rec.cost_pct,
+        "room": rec.room,
+        "reasons": rec.reasons,
+        "notes": res.notes,
+    }
+
+
+def _load(t: float) -> Callable[[AnalysisResult], Any]:
+    return lambda r: _r(r.building.heat_load(t), 1) if r.building else None
+
+
+SENSORS: tuple[HeatCurveSensorDescription, ...] = (
+    HeatCurveSensorDescription(
+        key="heat_loss",
+        native_unit_of_measurement="kW/K",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=3,
+        value_fn=lambda r: _r(r.building.heat_loss_kw_per_k, 3) if r.building else None,
+        attrs_fn=_building_attrs,
+    ),
+    HeatCurveSensorDescription(
+        key="heating_limit",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda r: _r(r.building.heating_limit, 1) if r.building else None,
+    ),
+    HeatCurveSensorDescription(
+        key="heat_load_minus_10",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=1,
+        value_fn=_load(-10),
+    ),
+    HeatCurveSensorDescription(
+        key="heat_load_minus_15",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=1,
+        value_fn=_load(-15),
+    ),
+    HeatCurveSensorDescription(
+        key="heat_load_minus_20",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.KILO_WATT,
+        suggested_display_precision=1,
+        value_fn=_load(-20),
+    ),
+    HeatCurveSensorDescription(
+        key="curve_slope",
+        native_unit_of_measurement="K/K",
+        suggested_display_precision=2,
+        value_fn=lambda r: _r(r.curve.slope) if r.curve else None,
+        attrs_fn=_curve_attrs,
+    ),
+    HeatCurveSensorDescription(
+        key="curve_flow_at_0",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda r: _r(r.curve.vl(0), 1) if r.curve else None,
+    ),
+    HeatCurveSensorDescription(
+        key="max_flow_reached_at",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        suggested_display_precision=1,
+        value_fn=lambda r: _r(r.curve.t_max_flow, 1) if r.curve else None,
+    ),
+    HeatCurveSensorDescription(
+        key="bottleneck_room",
+        value_fn=lambda r: r.bottleneck.config.name if r.bottleneck else None,
+        attrs_fn=_rooms_attrs,
+    ),
+    HeatCurveSensorDescription(
+        key="recommendation",
+        device_class=SensorDeviceClass.ENUM,
+        options=["ok", "change", "room_level", "observing", "insufficient_data"],
+        value_fn=lambda r: r.recommendation.status,
+        attrs_fn=_rec_attrs,
+    ),
+    HeatCurveSensorDescription(
+        key="data_hours",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        native_unit_of_measurement="h",
+        value_fn=lambda r: r.hours_total,
+    ),
+)
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: HeatCurveConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up sensors."""
+    coordinator = entry.runtime_data
+    entities: list[SensorEntity] = [HeatCurveSensor(coordinator, desc) for desc in SENSORS]
+    if coordinator.virtual is not None:
+        entities.append(VirtualRoomSensor(coordinator))
+    async_add_entities(entities)
+
+
+class HeatCurveSensor(HeatCurveEntity, SensorEntity):
+    """A value from the analysis."""
+
+    entity_description: HeatCurveSensorDescription
+
+    def __init__(self, coordinator: HeatCurveCoordinator, desc: HeatCurveSensorDescription) -> None:
+        super().__init__(coordinator, desc.key)
+        self.entity_description = desc
+
+    @property
+    def native_value(self) -> Any:
+        """Current value."""
+        if self.coordinator.data is None:
+            return None
+        return self.entity_description.value_fn(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Details: data basis, quality, reasons."""
+        fn = self.entity_description.attrs_fn
+        if fn is None or self.coordinator.data is None:
+            return None
+        return fn(self.coordinator.data)
+
+
+class VirtualRoomSensor(HeatCurveEntity, SensorEntity):
+    """Robust median of the selected rooms."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: HeatCurveCoordinator) -> None:
+        super().__init__(coordinator, "virtual_room_temperature")
+        self._manager = coordinator.virtual
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the manager."""
+        await super().async_added_to_hass()
+        self._manager.add_listener(self._handle_virtual)
+
+    @callback
+    def _handle_virtual(self) -> None:
+        if self.hass is not None:
+            self.async_write_ha_state()
+
+    @property
+    def native_value(self) -> float | None:
+        """Median room temperature."""
+        return self._manager.value
+
+    @property
+    def available(self) -> bool:
+        """Unavailable if too few plausible rooms."""
+        return self._manager.value is not None

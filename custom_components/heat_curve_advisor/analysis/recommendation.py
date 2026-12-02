@@ -1,0 +1,113 @@
+"""Turn room behaviour into a heating curve recommendation."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from .curves import T_COLD, T_WARM, CurveModel
+from .rooms import RoomResult
+
+# A room deviation smaller than this (K) is "fine".
+TOLERANCE = 0.3
+# Rooms counting as "too cold" for the single-room check.
+SHORT_LIMIT = -0.5
+# Rough rule: 1 K higher flow temperature costs about this share of energy.
+DEFAULT_COST_PER_K = 0.025
+# Days to wait after a curve change before recommending again.
+WAIT_DAYS = {"radiators": 2, "underfloor": 5, "mixed": 4, "fan_coils": 1}
+
+
+@dataclass
+class Recommendation:
+    """What to do with the heating curve, and why."""
+
+    status: str  # ok | change | room_level | observing | insufficient_data
+    kind: str | None = None  # parallel | steeper | flatter
+    d_warm: float = 0.0  # wanted flow change at T_WARM (K)
+    d_cold: float = 0.0  # wanted flow change at T_COLD (K)
+    params_old: dict[str, float] = field(default_factory=dict)
+    params_new: dict[str, float] = field(default_factory=dict)
+    cost_pct: float = 0.0
+    room: str | None = None  # for room_level
+    reasons: list[str] = field(default_factory=list)
+
+
+def _weighted(results: list[RoomResult], t_out: float) -> float:
+    total_w = sum(r.config.weight for r in results)
+    return sum(r.error(t_out) * r.config.weight for r in results) / total_w
+
+
+def recommend(
+    rooms: list[RoomResult],
+    measured_slope: float | None,
+    model: CurveModel | None,
+    max_flow: float | None,
+    emitter: str = "radiators",
+    last_change: datetime | None = None,
+    now: datetime | None = None,
+    cost_per_k: float = DEFAULT_COST_PER_K,
+    data_ok: bool = True,
+) -> Recommendation:
+    """Compute a recommendation. Never changes anything itself."""
+    relevant = [
+        r for r in rooms if not r.config.extra_heat and r.config.weight > 0 and r.quality != "poor"
+    ]
+    if not data_ok or not relevant:
+        return Recommendation(status="insufficient_data", reasons=["data"])
+
+    if last_change and now:
+        wait = timedelta(days=WAIT_DAYS.get(emitter, 3))
+        if now - last_change < wait:
+            return Recommendation(status="observing", reasons=["recent_change"])
+
+    # One single room too cold while the others are fine -> fix that room.
+    short = [r for r in relevant if min(r.error(T_WARM), r.error(T_COLD)) < SHORT_LIMIT]
+    others = [r for r in relevant if r not in short]
+    if (
+        len(relevant) >= 3
+        and len(short) == 1
+        and others
+        and all(min(r.error(T_WARM), r.error(T_COLD)) >= -TOLERANCE for r in others)
+    ):
+        return Recommendation(
+            status="room_level", room=short[0].config.name, reasons=["single_room"]
+        )
+
+    e_warm = _weighted(relevant, T_WARM)
+    e_cold = _weighted(relevant, T_COLD)
+    if abs(e_warm) < TOLERANCE and abs(e_cold) < TOLERANCE:
+        return Recommendation(status="ok", reasons=["comfortable"])
+
+    # Room deviation -> flow deviation: dVL = -dTroom * (1 + |curve slope|).
+    gain = 1.0 + (abs(measured_slope) if measured_slope is not None else 1.0)
+    d_warm = -e_warm * gain
+    d_cold = -e_cold * gain
+    if abs(e_cold - e_warm) < 0.4:
+        kind = "parallel"
+        d_warm = d_cold = (d_warm + d_cold) / 2
+    else:
+        kind = "steeper" if d_cold > d_warm else "flatter"
+
+    reasons = ["too_cold" if (e_warm + e_cold) < 0 else "too_warm"]
+    rec = Recommendation(status="change", kind=kind, reasons=reasons)
+
+    if model is not None:
+        new, notes = model.adjust(d_warm, d_cold, parallel=kind == "parallel")
+        rec.params_old = {k: model.params[k] for k in new if new[k] != model.params[k]}
+        rec.params_new = {k: new[k] for k in rec.params_old}
+        if "limited" in notes:
+            rec.reasons.append("step_limited")
+        # Re-evaluate the effective change after rounding/limiting.
+        d_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
+        d_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
+        if max_flow is not None and model.vl(T_COLD, new) > max_flow:
+            rec.reasons.append("max_flow")
+        if not rec.params_new:
+            rec.status = "ok"
+            rec.reasons.append("below_step")
+
+    rec.d_warm = round(d_warm, 1)
+    rec.d_cold = round(d_cold, 1)
+    rec.cost_pct = round((d_warm + d_cold) / 2 * cost_per_k * 100, 1)
+    return rec

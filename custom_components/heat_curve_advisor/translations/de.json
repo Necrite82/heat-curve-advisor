@@ -1,0 +1,258 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heizkurven-Assistent (Beta)",
+        "description": "Beta – Nutzung auf eigene Gefahr. Die Integration wertet nur aus und berät; sie verändert nichts an deiner Heizung.\n\nEindeutige Vorschläge sind schon eingetragen. Bitte prüfen.\n\nWeitere gefundene Kandidaten:\n{hints}",
+        "data": {
+          "name": "Name",
+          "outdoor": "Außentemperatur",
+          "outdoor_damped": "Gedämpfte Außentemperatur (optional)"
+        },
+        "data_description": {
+          "outdoor_damped": "Liefert deine Wärmepumpe eine gedämpfte/gemittelte Außentemperatur, wird sie für die Kurve genutzt."
+        }
+      },
+      "circuit": {
+        "title": "Heizkreis",
+        "description": "Weitere gefundene Kandidaten:\n{hints}",
+        "data": {
+          "emitter": "Wärmeübergabe",
+          "flow_target": "Vorlauftemperatur Soll",
+          "flow_actual": "Vorlauftemperatur Ist (optional)",
+          "return_temp": "Rücklauftemperatur (optional)",
+          "max_flow": "Maximale Vorlauftemperatur",
+          "curve_model": "Heizkurven-Art deines Reglers"
+        }
+      },
+      "curve": {
+        "title": "Aktuelle Heizkurve",
+        "description": "Trage die aktuell am Regler eingestellten Werte ein. Gibt es einen Wert als Entität, wähle sie aus – Änderungen werden dann automatisch erkannt.",
+        "data": {
+          "design": "Auslegungstemperatur (Vorlauf)",
+          "footpoint": "Fußpunkt",
+          "offset": "Anhebung (Parallelverschiebung)",
+          "t_design": "Auslegungs-Außentemperatur",
+          "slope": "Neigung",
+          "level": "Niveau",
+          "room_set": "Raumsolltemperatur",
+          "curve": "Heizkurven-Zahl",
+          "vl_cold": "Vorlauf am kalten Punkt",
+          "vl_warm": "Vorlauf am warmen Punkt",
+          "t_cold": "Außentemperatur kalter Punkt",
+          "t_warm": "Außentemperatur warmer Punkt",
+          "design_entity": "Auslegungstemperatur – Entität (optional)",
+          "footpoint_entity": "Fußpunkt – Entität (optional)",
+          "offset_entity": "Anhebung – Entität (optional)",
+          "slope_entity": "Neigung – Entität (optional)",
+          "level_entity": "Niveau – Entität (optional)",
+          "room_set_entity": "Raumsolltemperatur – Entität (optional)",
+          "curve_entity": "Heizkurven-Zahl – Entität (optional)",
+          "vl_cold_entity": "Kalter Punkt – Entität (optional)",
+          "vl_warm_entity": "Warmer Punkt – Entität (optional)"
+        }
+      },
+      "energy": {
+        "title": "Energie und Status",
+        "description": "Woher kommen deine Werte? Am besten ist ein eigener Wärmepumpen-Zähler, interne Werte der Wärmepumpe gehen auch. Ein Hauszähler oder der Hausverbrauch vom Wechselrichter ist für die Wärmepumpe nicht geeignet.\n\nWeitere gefundene Kandidaten:\n{hints}",
+        "data": {
+          "heat_heating": "Wärmemenge Heizen",
+          "elec_heating": "Strom Heizen",
+          "heat_dhw": "Wärmemenge Warmwasser",
+          "elec_dhw": "Strom Warmwasser",
+          "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)"
+        }
+      },
+      "rooms": {
+        "title": "Räume",
+        "description": "Raumfühler wurden vorgeschlagen (einer je Bereich). Entferne die, die nicht genutzt werden sollen.",
+        "data": {
+          "rooms": "Raum-Temperatursensoren"
+        }
+      },
+      "room": {
+        "title": "Raum: {room}",
+        "data": {
+          "target": "Wunschtemperatur",
+          "weight": "Gewichtung (0 = nur Info)",
+          "extra_heat": "Fremdwärme (Kaminofen, großes Südfenster …)"
+        },
+        "data_description": {
+          "extra_heat": "Solch ein Raum wird angezeigt, aber nie als alleiniger Bezugsraum verwendet."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Einstellungen",
+        "menu_options": {
+          "general": "Außentemperatur",
+          "circuit": "Heizkreis",
+          "curve": "Aktuelle Heizkurve",
+          "energy": "Energie und Status",
+          "rooms": "Räume",
+          "advanced": "Auswertung",
+          "virtual": "Virtueller Raumfühler",
+          "finish": "Speichern"
+        }
+      },
+      "general": {
+        "title": "Außentemperatur",
+        "description": "{hints}",
+        "data": {
+          "outdoor": "Außentemperatur",
+          "outdoor_damped": "Gedämpfte Außentemperatur (optional)"
+        }
+      },
+      "circuit": {
+        "title": "Heizkreis",
+        "description": "{hints}",
+        "data": {
+          "emitter": "Wärmeübergabe",
+          "flow_target": "Vorlauftemperatur Soll",
+          "flow_actual": "Vorlauftemperatur Ist (optional)",
+          "return_temp": "Rücklauftemperatur (optional)",
+          "max_flow": "Maximale Vorlauftemperatur",
+          "curve_model": "Heizkurven-Art deines Reglers"
+        }
+      },
+      "curve": {
+        "title": "Aktuelle Heizkurve",
+        "data": {
+          "design": "Auslegungstemperatur (Vorlauf)",
+          "footpoint": "Fußpunkt",
+          "offset": "Anhebung (Parallelverschiebung)",
+          "t_design": "Auslegungs-Außentemperatur",
+          "slope": "Neigung",
+          "level": "Niveau",
+          "room_set": "Raumsolltemperatur",
+          "curve": "Heizkurven-Zahl",
+          "vl_cold": "Vorlauf am kalten Punkt",
+          "vl_warm": "Vorlauf am warmen Punkt",
+          "t_cold": "Außentemperatur kalter Punkt",
+          "t_warm": "Außentemperatur warmer Punkt",
+          "design_entity": "Auslegungstemperatur – Entität (optional)",
+          "footpoint_entity": "Fußpunkt – Entität (optional)",
+          "offset_entity": "Anhebung – Entität (optional)",
+          "slope_entity": "Neigung – Entität (optional)",
+          "level_entity": "Niveau – Entität (optional)",
+          "room_set_entity": "Raumsolltemperatur – Entität (optional)",
+          "curve_entity": "Heizkurven-Zahl – Entität (optional)",
+          "vl_cold_entity": "Kalter Punkt – Entität (optional)",
+          "vl_warm_entity": "Warmer Punkt – Entität (optional)"
+        }
+      },
+      "energy": {
+        "title": "Energie und Status",
+        "description": "{hints}",
+        "data": {
+          "heat_heating": "Wärmemenge Heizen",
+          "elec_heating": "Strom Heizen",
+          "heat_dhw": "Wärmemenge Warmwasser",
+          "elec_dhw": "Strom Warmwasser",
+          "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)"
+        }
+      },
+      "rooms": {
+        "title": "Räume",
+        "data": {
+          "rooms": "Raum-Temperatursensoren"
+        }
+      },
+      "room": {
+        "title": "Raum: {room}",
+        "data": {
+          "target": "Wunschtemperatur",
+          "weight": "Gewichtung (0 = nur Info)",
+          "extra_heat": "Fremdwärme (Kaminofen, großes Südfenster …)"
+        }
+      },
+      "advanced": {
+        "title": "Auswertung",
+        "data": {
+          "lookback_days": "Ausgewertete Tage",
+          "night_start": "Nacht beginnt um (Stunde)",
+          "night_end": "Nacht endet um (Stunde)",
+          "max_valid_room": "Raumwerte ignorieren über"
+        }
+      },
+      "virtual": {
+        "title": "Virtueller Raumfühler",
+        "description": "Median der ausgewählten Räume; unplausible Werte (z. B. am Kaminofen) werden verworfen.\n\n⚠️ In die Heizung schreiben: Mit dieser Funktion schreibt der Heizkurven-Assistent Werte in deine Heizungsregelung. Falsche oder fehlende Werte können dazu führen, dass Räume auskühlen oder überheizen, die Anlage häufiger taktet oder Bauteile (z. B. Verdichter, Pumpe, Heizstab) stärker belastet werden. Du aktivierst die Funktion freiwillig, auf eigenes Risiko und ohne Gewähr. Die Entwickler haften nicht für Schäden an Heizung, Gebäude oder sonstigen Komponenten oder für Mehrkosten. Prüfe die Funktion anfangs regelmäßig und schalte sie bei Auffälligkeiten ab.",
+        "data": {
+          "virtual_rooms": "Räume für den virtuellen Raumfühler",
+          "virtual_write": "Wert in die Heizung schreiben",
+          "virtual_target": "Ziel-Entität (z. B. Raumtemperatur der Fernbedienung)",
+          "virtual_accept_risk": "Ich habe den Warnhinweis gelesen und übernehme das Risiko"
+        }
+      }
+    },
+    "error": {
+      "accept_required": "Bitte bestätige den Warnhinweis, um das Schreiben einzuschalten.",
+      "target_required": "Bitte wähle die Ziel-Entität."
+    }
+  },
+  "selector": {
+    "emitter": {
+      "options": {
+        "radiators": "Heizkörper",
+        "underfloor": "Fußboden-/Wandheizung",
+        "mixed": "Gemischt (Heizkörper und Fußbodenheizung)",
+        "fan_coils": "Gebläsekonvektoren / Heizkörper mit Lüftern"
+      }
+    },
+    "curve_model": {
+      "options": {
+        "buderus": "Bosch / Buderus (Auslegung, Fußpunkt, Anhebung)",
+        "viessmann": "Viessmann (Neigung, Niveau)",
+        "vaillant": "Vaillant (Heizkurven-Zahl)",
+        "points": "Zwei Punkte (Daikin, Panasonic, andere)",
+        "none": "Unbekannt / nicht angeben"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "heat_loss": { "name": "Gebäude-Wärmeverlust" },
+      "heating_limit": { "name": "Heizgrenze" },
+      "heat_load_minus_10": { "name": "Heizlast bei −10 °C" },
+      "heat_load_minus_15": { "name": "Heizlast bei −15 °C" },
+      "heat_load_minus_20": { "name": "Heizlast bei −20 °C" },
+      "curve_slope": { "name": "Gemessene Kurvensteigung" },
+      "curve_flow_at_0": { "name": "Gemessener Vorlauf bei 0 °C" },
+      "max_flow_reached_at": { "name": "Max. Vorlauf erreicht bei" },
+      "bottleneck_room": { "name": "Engpassraum" },
+      "recommendation": {
+        "name": "Empfehlung",
+        "state": {
+          "ok": "Kurve passt",
+          "change": "Kurve ändern",
+          "room_level": "Einzelnen Raum prüfen",
+          "observing": "Beobachtung nach Änderung",
+          "insufficient_data": "Noch zu wenig Daten"
+        }
+      },
+      "data_hours": { "name": "Datenstunden" },
+      "virtual_room_temperature": { "name": "Virtuelle Raumtemperatur" }
+    },
+    "button": {
+      "curve_changed": { "name": "Ich habe die Heizkurve geändert" },
+      "recalculate": { "name": "Jetzt neu berechnen" }
+    },
+    "switch": {
+      "virtual_write": { "name": "Virtuelle Raumtemperatur schreiben" }
+    }
+  },
+  "issues": {
+    "no_statistics": {
+      "title": "Keine Langzeitstatistik für {entity}",
+      "description": "Der Heizkurven-Assistent braucht Langzeitstatistik. Der Sensor {entity} hat noch keine. Temperatursensoren brauchen `state_class: measurement`, Energiezähler `state_class: total_increasing`. Wurde der Sensor gerade erst hinzugefügt, ein paar Stunden warten."
+    },
+    "virtual_stale": {
+      "title": "Virtuelle Raumtemperatur nicht geschrieben",
+      "description": "Seit über 30 Minuten gab es zu wenige plausible Raumwerte, deshalb wurde nichts in die Heizung geschrieben. Bitte Raumfühler prüfen."
+    }
+  }
+}

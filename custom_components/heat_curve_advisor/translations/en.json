@@ -1,0 +1,258 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Heat Curve Advisor (beta)",
+        "description": "Beta – use at your own risk. The integration only analyses and advises; it does not change your heating.\n\nSuggestions are pre-filled where they are clear. Please check them.\n\nOther candidates found:\n{hints}",
+        "data": {
+          "name": "Name",
+          "outdoor": "Outdoor temperature",
+          "outdoor_damped": "Damped outdoor temperature (optional)"
+        },
+        "data_description": {
+          "outdoor_damped": "If your heat pump provides a damped/averaged outdoor temperature, it is used for the curve."
+        }
+      },
+      "circuit": {
+        "title": "Heating circuit",
+        "description": "Other candidates found:\n{hints}",
+        "data": {
+          "emitter": "Heat emitters",
+          "flow_target": "Flow temperature target",
+          "flow_actual": "Flow temperature actual (optional)",
+          "return_temp": "Return temperature (optional)",
+          "max_flow": "Maximum flow temperature",
+          "curve_model": "Heating curve type of your controller"
+        }
+      },
+      "curve": {
+        "title": "Current heating curve",
+        "description": "Enter the values currently set on your controller. If a value is available as entity, select it – changes are then detected automatically.",
+        "data": {
+          "design": "Design flow temperature",
+          "footpoint": "Foot point",
+          "offset": "Offset (parallel shift)",
+          "t_design": "Design outdoor temperature",
+          "slope": "Slope",
+          "level": "Level",
+          "room_set": "Room set temperature",
+          "curve": "Heating curve number",
+          "vl_cold": "Flow temperature at cold point",
+          "vl_warm": "Flow temperature at warm point",
+          "t_cold": "Outdoor temperature of cold point",
+          "t_warm": "Outdoor temperature of warm point",
+          "design_entity": "Design flow temperature – entity (optional)",
+          "footpoint_entity": "Foot point – entity (optional)",
+          "offset_entity": "Offset – entity (optional)",
+          "slope_entity": "Slope – entity (optional)",
+          "level_entity": "Level – entity (optional)",
+          "room_set_entity": "Room set temperature – entity (optional)",
+          "curve_entity": "Heating curve number – entity (optional)",
+          "vl_cold_entity": "Cold point – entity (optional)",
+          "vl_warm_entity": "Warm point – entity (optional)"
+        }
+      },
+      "energy": {
+        "title": "Energy and status",
+        "description": "Select where your values come from: a dedicated heat pump meter is best, internal values of the heat pump are fine. A whole-house meter or inverter consumption cannot be used for the heat pump.\n\nOther candidates found:\n{hints}",
+        "data": {
+          "heat_heating": "Heat produced – heating",
+          "elec_heating": "Electricity used – heating",
+          "heat_dhw": "Heat produced – hot water",
+          "elec_dhw": "Electricity used – hot water",
+          "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)"
+        }
+      },
+      "rooms": {
+        "title": "Rooms",
+        "description": "Room temperature sensors were suggested (one per area). Remove those that should not be used.",
+        "data": {
+          "rooms": "Room temperature sensors"
+        }
+      },
+      "room": {
+        "title": "Room: {room}",
+        "data": {
+          "target": "Desired temperature",
+          "weight": "Weight (0 = information only)",
+          "extra_heat": "Extra heat source (wood stove, large south window …)"
+        },
+        "data_description": {
+          "extra_heat": "Such a room is shown, but never used as the only reference."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Settings",
+        "menu_options": {
+          "general": "Outdoor temperature",
+          "circuit": "Heating circuit",
+          "curve": "Current heating curve",
+          "energy": "Energy and status",
+          "rooms": "Rooms",
+          "advanced": "Analysis",
+          "virtual": "Virtual room sensor",
+          "finish": "Save"
+        }
+      },
+      "general": {
+        "title": "Outdoor temperature",
+        "description": "{hints}",
+        "data": {
+          "outdoor": "Outdoor temperature",
+          "outdoor_damped": "Damped outdoor temperature (optional)"
+        }
+      },
+      "circuit": {
+        "title": "Heating circuit",
+        "description": "{hints}",
+        "data": {
+          "emitter": "Heat emitters",
+          "flow_target": "Flow temperature target",
+          "flow_actual": "Flow temperature actual (optional)",
+          "return_temp": "Return temperature (optional)",
+          "max_flow": "Maximum flow temperature",
+          "curve_model": "Heating curve type of your controller"
+        }
+      },
+      "curve": {
+        "title": "Current heating curve",
+        "data": {
+          "design": "Design flow temperature",
+          "footpoint": "Foot point",
+          "offset": "Offset (parallel shift)",
+          "t_design": "Design outdoor temperature",
+          "slope": "Slope",
+          "level": "Level",
+          "room_set": "Room set temperature",
+          "curve": "Heating curve number",
+          "vl_cold": "Flow temperature at cold point",
+          "vl_warm": "Flow temperature at warm point",
+          "t_cold": "Outdoor temperature of cold point",
+          "t_warm": "Outdoor temperature of warm point",
+          "design_entity": "Design flow temperature – entity (optional)",
+          "footpoint_entity": "Foot point – entity (optional)",
+          "offset_entity": "Offset – entity (optional)",
+          "slope_entity": "Slope – entity (optional)",
+          "level_entity": "Level – entity (optional)",
+          "room_set_entity": "Room set temperature – entity (optional)",
+          "curve_entity": "Heating curve number – entity (optional)",
+          "vl_cold_entity": "Cold point – entity (optional)",
+          "vl_warm_entity": "Warm point – entity (optional)"
+        }
+      },
+      "energy": {
+        "title": "Energy and status",
+        "description": "{hints}",
+        "data": {
+          "heat_heating": "Heat produced – heating",
+          "elec_heating": "Electricity used – heating",
+          "heat_dhw": "Heat produced – hot water",
+          "elec_dhw": "Electricity used – hot water",
+          "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)"
+        }
+      },
+      "rooms": {
+        "title": "Rooms",
+        "data": {
+          "rooms": "Room temperature sensors"
+        }
+      },
+      "room": {
+        "title": "Room: {room}",
+        "data": {
+          "target": "Desired temperature",
+          "weight": "Weight (0 = information only)",
+          "extra_heat": "Extra heat source (wood stove, large south window …)"
+        }
+      },
+      "advanced": {
+        "title": "Analysis",
+        "data": {
+          "lookback_days": "Days of history to analyse",
+          "night_start": "Night starts at (hour)",
+          "night_end": "Night ends at (hour)",
+          "max_valid_room": "Ignore room values above"
+        }
+      },
+      "virtual": {
+        "title": "Virtual room sensor",
+        "description": "Median of the selected rooms; implausible values (e.g. near a wood stove) are dropped.\n\n⚠️ Writing to the heating controller: With this function the Heat Curve Advisor writes values into your heating controller. Wrong or missing values can cause rooms to cool down or overheat, the system to cycle more often or components (e.g. compressor, pump, backup heater) to be stressed more. You enable this function voluntarily, at your own risk and without any warranty. The developers are not liable for damage to the heating system, the building or other components, or for additional costs. Check the function regularly at first and switch it off if anything looks unusual.",
+        "data": {
+          "virtual_rooms": "Rooms for the virtual sensor",
+          "virtual_write": "Write value to the heating controller",
+          "virtual_target": "Target entity (e.g. remote room temperature)",
+          "virtual_accept_risk": "I have read the warning and accept the risk"
+        }
+      }
+    },
+    "error": {
+      "accept_required": "Please confirm the warning to enable writing.",
+      "target_required": "Please select the target entity."
+    }
+  },
+  "selector": {
+    "emitter": {
+      "options": {
+        "radiators": "Radiators",
+        "underfloor": "Underfloor / wall heating",
+        "mixed": "Mixed (radiators and underfloor)",
+        "fan_coils": "Fan coils / radiators with fans"
+      }
+    },
+    "curve_model": {
+      "options": {
+        "buderus": "Bosch / Buderus (design, foot point, offset)",
+        "viessmann": "Viessmann (slope, level)",
+        "vaillant": "Vaillant (curve number)",
+        "points": "Two points (Daikin, Panasonic, others)",
+        "none": "Unknown / do not specify"
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "heat_loss": { "name": "Building heat loss" },
+      "heating_limit": { "name": "Heating limit" },
+      "heat_load_minus_10": { "name": "Heat load at −10 °C" },
+      "heat_load_minus_15": { "name": "Heat load at −15 °C" },
+      "heat_load_minus_20": { "name": "Heat load at −20 °C" },
+      "curve_slope": { "name": "Measured curve slope" },
+      "curve_flow_at_0": { "name": "Measured flow at 0 °C" },
+      "max_flow_reached_at": { "name": "Max. flow reached at" },
+      "bottleneck_room": { "name": "Bottleneck room" },
+      "recommendation": {
+        "name": "Recommendation",
+        "state": {
+          "ok": "Curve fits",
+          "change": "Change curve",
+          "room_level": "Check single room",
+          "observing": "Observing after change",
+          "insufficient_data": "Not enough data yet"
+        }
+      },
+      "data_hours": { "name": "Hours of data" },
+      "virtual_room_temperature": { "name": "Virtual room temperature" }
+    },
+    "button": {
+      "curve_changed": { "name": "I changed the heating curve" },
+      "recalculate": { "name": "Recalculate now" }
+    },
+    "switch": {
+      "virtual_write": { "name": "Write virtual room temperature" }
+    }
+  },
+  "issues": {
+    "no_statistics": {
+      "title": "No long-term statistics for {entity}",
+      "description": "Heat Curve Advisor needs long-term statistics. The sensor {entity} has none yet. Temperature sensors need `state_class: measurement`, energy meters `state_class: total_increasing`. If you just added the sensor, wait a few hours."
+    },
+    "virtual_stale": {
+      "title": "Virtual room temperature not written",
+      "description": "There were not enough plausible room values for more than 30 minutes, so nothing was written to the heating controller. Check the room sensors."
+    }
+  }
+}

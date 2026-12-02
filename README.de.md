@@ -26,9 +26,21 @@ Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner W
 
 Vollständiges Konzept: [docs/concept.de.md](docs/concept.de.md)
 
-## Installation
+## Installation (Beta)
 
-Noch nicht verfügbar. Sobald die erste Beta erscheint, kann sie in HACS als benutzerdefiniertes Repository hinzugefügt werden.
+1. HACS → drei Punkte → *Benutzerdefinierte Repositories* → URL dieses Repositorys eintragen, Typ *Integration*.
+2. **Heat Curve Advisor** installieren, Home Assistant neu starten.
+3. *Einstellungen → Geräte & Dienste → Integration hinzufügen → Heat Curve Advisor*. Vorschläge für deine Entitäten sind schon eingetragen – bitte prüfen.
+
+Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzeitstatistik). An der Heizung wird nichts verändert.
+
+### Was Version 0.1 kann
+
+- Sensoren: Gebäude-Wärmeverlust, Heizgrenze, Heizlast bei −10/−15/−20 °C, gemessene Kurvensteigung und Vorlauf bei 0 °C, Außentemperatur bei Erreichen des max. Vorlaufs, Engpassraum, Empfehlung (mit Parametern alt/neu, Begründung und Kostenwirkung), Datenstunden
+- Buttons: „Ich habe die Heizkurve geändert“ (startet Beobachtungsphase), „Jetzt neu berechnen“
+- Optional virtueller Raumfühler; Schreiben in die Regelung nur nach ausdrücklichem Einschalten mit Risiko-Bestätigung, plus Schalter zum sofortigen Stoppen
+- Reparatur-Hinweise für Sensoren ohne Langzeitstatistik, anonymisierte Diagnose
+- Kurvenmodelle: Bosch/Buderus, Viessmann, Vaillant (Näherung), Zwei-Punkt-Kurven, unbekannt
 
 ## Mitmachen
 

@@ -1,0 +1,168 @@
+"""Rule-based entity suggestions for the setup (no AI, local only).
+
+Manufacturer profiles give exact name patterns; generic keyword rules
+cover everything else. The user always confirms the result.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+
+TEMP_UNITS = {"°C", "°F", "K"}
+ENERGY_UNITS = {"kWh", "Wh", "MWh"}
+
+
+@dataclass(frozen=True)
+class EntityInfo:
+    """What the suggestion engine knows about an entity."""
+
+    entity_id: str
+    name: str
+    device_class: str | None
+    unit: str | None
+    state_class: str | None
+    area: str | None = None
+
+
+@dataclass(frozen=True)
+class Rule:
+    pattern: str
+    score: int
+
+
+# field -> (kind, rules). kind decides which entities are eligible.
+PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
+    "outdoor": (
+        "temp",
+        [
+            Rule(r"boiler_outdoortemp", 90),  # EMS-ESP
+            Rule(r"outside_temp|outdoor_temp|aussentemp|outdoortemp", 60),
+            Rule(r"outdoor|outside|aussen|außen", 40),
+        ],
+    ),
+    "outdoor_damped": (
+        "temp",
+        [
+            Rule(r"dampedoutdoortemp", 95),  # EMS-ESP
+            Rule(r"damped|gedampft|gedaempft|gedämpft", 60),
+        ],
+    ),
+    "flow_target": (
+        "temp",
+        [
+            Rule(r"hc1_targetflowtemp", 95),  # EMS-ESP
+            Rule(r"selflowtemp", 60),
+            Rule(r"(flow|vorlauf).*(target|soll|set)|(target|soll|set).*(flow|vorlauf)", 50),
+        ],
+    ),
+    "flow_actual": (
+        "temp",
+        [
+            Rule(r"boiler_curflowtemp", 95),  # EMS-ESP
+            Rule(r"main_outlet_temp", 80),  # HeishaMon
+            Rule(r"(flow|vorlauf).*(actual|ist|current)|curflow", 50),
+            Rule(r"flow_temp|vorlauf", 25),
+        ],
+    ),
+    "return_temp": (
+        "temp",
+        [
+            Rule(r"boiler_rettemp", 95),  # EMS-ESP
+            Rule(r"main_inlet_temp", 80),  # HeishaMon
+            Rule(r"return|rucklauf|ruecklauf|rücklauf|rettemp", 50),
+        ],
+    ),
+    "heat_heating": (
+        "energy",
+        [
+            Rule(r"nrgsuppheating", 95),  # EMS-ESP
+            Rule(r"(heat|warme|waerme|wärme).*(heating|heizen)", 50),
+            Rule(r"heat_produced|heat_energy", 30),
+        ],
+    ),
+    "elec_heating": (
+        "energy",
+        [
+            Rule(r"nrgconscompheating", 95),  # EMS-ESP
+            Rule(r"(consum|strom|power|elec).*(heating|heizen)", 50),
+        ],
+    ),
+    "heat_dhw": (
+        "energy",
+        [
+            Rule(r"dhw_nrgsupp", 95),  # EMS-ESP
+            Rule(r"(heat|warme|wärme).*(dhw|warmwasser|hot_water)", 50),
+        ],
+    ),
+    "elec_dhw": (
+        "energy",
+        [
+            Rule(r"dhw_nrgconscomp", 95),  # EMS-ESP
+            Rule(r"(consum|strom|elec).*(dhw|warmwasser|hot_water)", 50),
+        ],
+    ),
+}
+
+NOT_A_ROOM = re.compile(
+    r"outdoor|outside|aussen|außen|flow|vorlauf|return|rucklauf|rücklauf|boiler|"
+    r"dhw|warmwasser|heatpump|waermepumpe|wärmepumpe|thermostat_|cpu|battery|"
+    r"akku|fridge|kuhl|kühl|freezer|weather|wetter|forecast|dewpoint|taupunkt",
+    re.IGNORECASE,
+)
+CALIBRATED = re.compile(r"kalibriert|calibrated|offset", re.IGNORECASE)
+
+
+def _eligible(kind: str, e: EntityInfo) -> bool:
+    if kind == "temp":
+        return e.unit in TEMP_UNITS or e.device_class == "temperature"
+    if kind == "energy":
+        return e.unit in ENERGY_UNITS or e.device_class == "energy"
+    return True
+
+
+def suggest(entities: list[EntityInfo]) -> dict[str, list[tuple[str, int]]]:
+    """Return up to four (entity_id, score) candidates per field, best first."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for field, (kind, rules) in PROFILE_RULES.items():
+        scored: list[tuple[str, int]] = []
+        for e in entities:
+            if not _eligible(kind, e):
+                continue
+            text = f"{e.entity_id} {e.name}".lower()
+            best = 0
+            for rule in rules:
+                if re.search(rule.pattern, text):
+                    best = max(best, rule.score)
+            if best and e.state_class:
+                best += 5  # long-term statistics available
+            if best:
+                scored.append((e.entity_id, best))
+        scored.sort(key=lambda x: (-x[1], x[0]))
+        out[field] = scored[:4]
+    return out
+
+
+def is_clear(candidates: list[tuple[str, int]], margin: int = 20) -> bool:
+    """True if the best candidate is clearly better than the next one."""
+    if not candidates:
+        return False
+    if len(candidates) == 1:
+        return candidates[0][1] >= 50
+    return candidates[0][1] - candidates[1][1] >= margin
+
+
+def suggest_rooms(entities: list[EntityInfo]) -> list[str]:
+    """Temperature sensors that look like room sensors (one per area)."""
+    per_area: dict[str, EntityInfo] = {}
+    for e in entities:
+        if not _eligible("temp", e) or e.area is None:
+            continue
+        if NOT_A_ROOM.search(f"{e.entity_id} {e.name}"):
+            continue
+        current = per_area.get(e.area)
+        if current is None or (
+            CALIBRATED.search(e.entity_id) and not CALIBRATED.search(current.entity_id)
+        ):
+            per_area[e.area] = e
+    return sorted(e.entity_id for e in per_area.values())

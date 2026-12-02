@@ -1,0 +1,57 @@
+"""Switch to stop/start writing the virtual room temperature immediately.
+
+Exists only if writing was enabled (with risk acceptance) in the options.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components.switch import SwitchEntity
+from homeassistant.const import STATE_OFF
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
+
+from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
+from .entity import HeatCurveEntity
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: HeatCurveConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Set up the switch only when writing is configured."""
+    coordinator = entry.runtime_data
+    if coordinator.virtual is not None and coordinator.virtual.target:
+        async_add_entities([VirtualWriteSwitch(coordinator)])
+
+
+class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):
+    """Write virtual room temperature to the heating controller."""
+
+    def __init__(self, coordinator: HeatCurveCoordinator) -> None:
+        super().__init__(coordinator, "virtual_write")
+        self._manager = coordinator.virtual
+
+    async def async_added_to_hass(self) -> None:
+        """Restore; defaults to on right after the user enabled it."""
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        self._manager.write_enabled = not (last and last.state == STATE_OFF)
+
+    @property
+    def is_on(self) -> bool:
+        """Writing active."""
+        return self._manager.write_enabled
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Start writing."""
+        self._manager.write_enabled = True
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Stop writing immediately."""
+        self._manager.write_enabled = False
+        self.async_write_ha_state()

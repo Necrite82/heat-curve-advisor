@@ -1,0 +1,94 @@
+"""Input data structures and filtering of hourly data."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+
+# A flag (e.g. DHW active, defrost) counts as "active" in an hour if its
+# hourly mean (0..1) is above this value.
+FLAG_THRESHOLD = 0.05
+# DHW heat above this per hour means the hour was (partly) used for DHW.
+DHW_HEAT_THRESHOLD_KWH = 0.05
+# Flow target below this is treated as "heating off".
+MIN_HEATING_FLOW = 20.0
+
+
+@dataclass
+class HourRecord:
+    """Hourly aggregated values (means for temperatures, deltas for energy)."""
+
+    start: datetime
+    local_hour: int
+    local_date: date
+    t_out: float | None = None
+    t_out_damped: float | None = None
+    flow_target: float | None = None
+    flow_actual: float | None = None
+    return_temp: float | None = None
+    heat_heating: float | None = None
+    elec_heating: float | None = None
+    heat_dhw: float | None = None
+    elec_dhw: float | None = None
+    rooms: dict[str, float] = field(default_factory=dict)
+    # Hourly mean (0..1) of binary/status entities, e.g. {"dhw": 0.2}.
+    flags: dict[str, float] = field(default_factory=dict)
+
+    @property
+    def outdoor(self) -> float | None:
+        """Damped outdoor temperature if available, else the raw one."""
+        return self.t_out_damped if self.t_out_damped is not None else self.t_out
+
+
+def exclusion_reason(rec: HourRecord) -> str | None:
+    """Return why an hour must not be used for curve/room analysis."""
+    if rec.outdoor is None:
+        return "no_outdoor"
+    for name, value in rec.flags.items():
+        if value is not None and value > FLAG_THRESHOLD:
+            return name
+    if rec.heat_dhw is not None and rec.heat_dhw > DHW_HEAT_THRESHOLD_KWH:
+        return "dhw"
+    return None
+
+
+@dataclass
+class DayRecord:
+    """Daily aggregate used for the building model."""
+
+    day: date
+    t_out: float
+    hours: int
+    heat_heating: float | None
+    elec_heating: float | None
+    heat_dhw: float | None
+    elec_dhw: float | None
+
+
+def _sum(values: list[float | None]) -> float | None:
+    vals = [v for v in values if v is not None]
+    return sum(vals) if vals else None
+
+
+def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayRecord]:
+    """Group hours by local date. Days with fewer than `min_hours` are dropped."""
+    by_day: dict[date, list[HourRecord]] = {}
+    for rec in hours:
+        by_day.setdefault(rec.local_date, []).append(rec)
+    days: list[DayRecord] = []
+    for day, recs in sorted(by_day.items()):
+        temps = [r.t_out for r in recs if r.t_out is not None]
+        if len(temps) < min_hours:
+            continue
+        days.append(
+            DayRecord(
+                day=day,
+                t_out=sum(temps) / len(temps),
+                hours=len(temps),
+                heat_heating=_sum([r.heat_heating for r in recs]),
+                elec_heating=_sum([r.elec_heating for r in recs]),
+                heat_dhw=_sum([r.heat_dhw for r in recs]),
+                elec_dhw=_sum([r.elec_dhw for r in recs]),
+            )
+        )
+    return days

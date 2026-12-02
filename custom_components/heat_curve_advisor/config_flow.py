@@ -1,0 +1,559 @@
+"""Config and options flow for Heat Curve Advisor."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.const import CONF_NAME, UnitOfTemperature
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    selector,
+)
+import voluptuous as vol
+
+from .analysis.curves import MODELS
+from .analysis.suggest import EntityInfo, is_clear, suggest, suggest_rooms
+from .const import (
+    CONF_CURVE_ENTITIES,
+    CONF_CURVE_MODEL,
+    CONF_CURVE_PARAMS,
+    CONF_ELEC_DHW,
+    CONF_ELEC_HEATING,
+    CONF_EMITTER,
+    CONF_FLAG_ENTITIES,
+    CONF_FLOW_ACTUAL,
+    CONF_FLOW_TARGET,
+    CONF_HEAT_DHW,
+    CONF_HEAT_HEATING,
+    CONF_LOOKBACK_DAYS,
+    CONF_MAX_FLOW,
+    CONF_MAX_VALID_ROOM,
+    CONF_NIGHT_END,
+    CONF_NIGHT_START,
+    CONF_OUTDOOR,
+    CONF_OUTDOOR_DAMPED,
+    CONF_RETURN,
+    CONF_ROOM_EXTRA_HEAT,
+    CONF_ROOM_TARGET,
+    CONF_ROOM_WEIGHT,
+    CONF_ROOMS,
+    CONF_VIRTUAL_ACCEPT,
+    CONF_VIRTUAL_ROOMS,
+    CONF_VIRTUAL_TARGET,
+    CONF_VIRTUAL_WRITE,
+    CURVE_FIELDS,
+    CURVE_MODELS,
+    DEFAULT_LOOKBACK_DAYS,
+    DEFAULT_MAX_FLOW,
+    DEFAULT_ROOM_TARGET,
+    DOMAIN,
+    EMITTERS,
+)
+
+TEMP_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
+)
+ENERGY_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="sensor", device_class="energy")
+)
+ROOM_SENSORS = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="sensor", device_class="temperature", multiple=True)
+)
+FLAG_ENTITIES = selector.EntitySelector(
+    selector.EntitySelectorConfig(
+        domain=["binary_sensor", "switch", "input_boolean"], multiple=True
+    )
+)
+PARAM_ENTITY = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=["number", "input_number", "sensor"])
+)
+WRITE_TARGET = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=["number", "input_number"])
+)
+
+
+def _number(
+    minimum: float, maximum: float, step: float, unit: str | None = None
+) -> selector.NumberSelector:
+    return selector.NumberSelector(
+        selector.NumberSelectorConfig(
+            min=minimum,
+            max=maximum,
+            step=step,
+            mode=selector.NumberSelectorMode.BOX,
+            unit_of_measurement=unit,
+        )
+    )
+
+
+def _select(options: list[str], key: str) -> selector.SelectSelector:
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            translation_key=key,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _opt(key: str, value: Any) -> vol.Optional:
+    """Optional field pre-filled with a value (or suggestion) if known."""
+    if value in (None, "", []):
+        return vol.Optional(key)
+    return vol.Optional(key, description={"suggested_value": value})
+
+
+def _req(key: str, value: Any) -> vol.Required:
+    if value in (None, "", []):
+        return vol.Required(key)
+    return vol.Required(key, description={"suggested_value": value})
+
+
+def _entity_infos(hass: HomeAssistant) -> list[EntityInfo]:
+    """Collect what the suggestion rules need, locally from the registries."""
+    ent_reg = er.async_get(hass)
+    dev_reg = dr.async_get(hass)
+    infos: list[EntityInfo] = []
+    for state in hass.states.async_all("sensor"):
+        entry = ent_reg.async_get(state.entity_id)
+        area = entry.area_id if entry else None
+        if area is None and entry and entry.device_id:
+            device = dev_reg.async_get(entry.device_id)
+            area = device.area_id if device else None
+        infos.append(
+            EntityInfo(
+                entity_id=state.entity_id,
+                name=str(state.attributes.get("friendly_name", "")),
+                device_class=state.attributes.get("device_class"),
+                unit=state.attributes.get("unit_of_measurement"),
+                state_class=state.attributes.get("state_class"),
+                area=area,
+            )
+        )
+    return infos
+
+
+class _FlowBase:
+    """Shared step logic for config and options flow."""
+
+    hass: HomeAssistant
+    _data: dict[str, Any]
+    _suggestions: dict[str, list[tuple[str, int]]]
+    _room_queue: list[str]
+
+    def _init_suggestions(self) -> None:
+        infos = _entity_infos(self.hass)
+        self._suggestions = suggest(infos)
+        self._suggested_rooms = suggest_rooms(infos)
+
+    def _value(self, key: str) -> Any:
+        """Current value, else a clear suggestion."""
+        if key in self._data:
+            return self._data[key]
+        cands = self._suggestions.get(key, [])
+        return cands[0][0] if cands and is_clear(cands) else None
+
+    def _hints(self, keys: list[str]) -> str:
+        """Text listing candidates for fields without a clear suggestion."""
+        lines = []
+        for key in keys:
+            cands = self._suggestions.get(key, [])
+            if key not in self._data and cands and not is_clear(cands):
+                lines.append(f"- {key}: " + ", ".join(c[0] for c in cands))
+        return "\n".join(lines) if lines else "-"
+
+    def _clean(self, user_input: dict[str, Any], keys: list[str]) -> None:
+        """Store input; drop optional fields that were cleared."""
+        for key in keys:
+            if key in user_input and user_input[key] not in (None, "", []):
+                self._data[key] = user_input[key]
+            else:
+                self._data.pop(key, None)
+
+    # --- schemas -------------------------------------------------------
+
+    def _schema_general(self) -> vol.Schema:
+        return vol.Schema(
+            {
+                _req(CONF_OUTDOOR, self._value(CONF_OUTDOOR)): TEMP_SENSOR,
+                _opt(CONF_OUTDOOR_DAMPED, self._value(CONF_OUTDOOR_DAMPED)): TEMP_SENSOR,
+            }
+        )
+
+    def _schema_circuit(self) -> vol.Schema:
+        return vol.Schema(
+            {
+                vol.Required(
+                    CONF_EMITTER, default=self._data.get(CONF_EMITTER, "radiators")
+                ): _select(EMITTERS, "emitter"),
+                _req(CONF_FLOW_TARGET, self._value(CONF_FLOW_TARGET)): TEMP_SENSOR,
+                _opt(CONF_FLOW_ACTUAL, self._value(CONF_FLOW_ACTUAL)): TEMP_SENSOR,
+                _opt(CONF_RETURN, self._value(CONF_RETURN)): TEMP_SENSOR,
+                vol.Required(
+                    CONF_MAX_FLOW, default=self._data.get(CONF_MAX_FLOW, DEFAULT_MAX_FLOW)
+                ): _number(25, 80, 1, UnitOfTemperature.CELSIUS),
+                vol.Required(
+                    CONF_CURVE_MODEL, default=self._data.get(CONF_CURVE_MODEL, "none")
+                ): _select(CURVE_MODELS, "curve_model"),
+            }
+        )
+
+    def _schema_curve(self) -> vol.Schema:
+        model = self._data[CONF_CURVE_MODEL]
+        adjustable, fixed = CURVE_FIELDS[model]
+        defaults = MODELS[model].defaults
+        params = self._data.get(CONF_CURVE_PARAMS, {})
+        entities = self._data.get(CONF_CURVE_ENTITIES, {})
+        schema: dict[Any, Any] = {}
+        for key in adjustable:
+            spec = MODELS[model]().spec(key)
+            schema[vol.Required(key, default=params.get(key, defaults[key]))] = _number(
+                spec.minimum, spec.maximum, spec.step
+            )
+            schema[_opt(f"{key}_entity", entities.get(key))] = PARAM_ENTITY
+        for key in fixed:
+            schema[vol.Required(key, default=params.get(key, defaults[key]))] = _number(
+                -30, 40, 0.5, UnitOfTemperature.CELSIUS
+            )
+        return vol.Schema(schema)
+
+    def _schema_energy(self) -> vol.Schema:
+        return vol.Schema(
+            {
+                _opt(CONF_HEAT_HEATING, self._value(CONF_HEAT_HEATING)): ENERGY_SENSOR,
+                _opt(CONF_ELEC_HEATING, self._value(CONF_ELEC_HEATING)): ENERGY_SENSOR,
+                _opt(CONF_HEAT_DHW, self._value(CONF_HEAT_DHW)): ENERGY_SENSOR,
+                _opt(CONF_ELEC_DHW, self._value(CONF_ELEC_DHW)): ENERGY_SENSOR,
+                _opt(CONF_FLAG_ENTITIES, self._data.get(CONF_FLAG_ENTITIES)): FLAG_ENTITIES,
+            }
+        )
+
+    def _schema_rooms(self) -> vol.Schema:
+        current = list(self._data.get(CONF_ROOMS, {})) or self._suggested_rooms
+        return vol.Schema({_req(CONF_ROOMS, current): ROOM_SENSORS})
+
+    def _schema_room(self, entity_id: str) -> vol.Schema:
+        room = self._data.get(CONF_ROOMS, {}).get(entity_id, {})
+        return vol.Schema(
+            {
+                vol.Required(
+                    CONF_ROOM_TARGET, default=room.get(CONF_ROOM_TARGET, DEFAULT_ROOM_TARGET)
+                ): _number(15, 26, 0.5, UnitOfTemperature.CELSIUS),
+                vol.Required(CONF_ROOM_WEIGHT, default=room.get(CONF_ROOM_WEIGHT, 1)): _number(
+                    0, 3, 1
+                ),
+                vol.Required(
+                    CONF_ROOM_EXTRA_HEAT, default=room.get(CONF_ROOM_EXTRA_HEAT, False)
+                ): selector.BooleanSelector(),
+            }
+        )
+
+    def _room_name(self, entity_id: str) -> str:
+        state = self.hass.states.get(entity_id)
+        return str(state.attributes.get("friendly_name", entity_id)) if state else entity_id
+
+    # --- input handling ------------------------------------------------
+
+    def _store_curve(self, user_input: dict[str, Any]) -> None:
+        model = self._data[CONF_CURVE_MODEL]
+        adjustable, fixed = CURVE_FIELDS[model]
+        self._data[CONF_CURVE_PARAMS] = {
+            k: float(user_input[k]) for k in adjustable + fixed if k in user_input
+        }
+        self._data[CONF_CURVE_ENTITIES] = {
+            k: user_input[f"{k}_entity"] for k in adjustable if user_input.get(f"{k}_entity")
+        }
+
+    def _start_rooms(self, selected: list[str]) -> None:
+        old = self._data.get(CONF_ROOMS, {})
+        self._data[CONF_ROOMS] = {eid: old.get(eid, {}) for eid in selected}
+        self._room_queue = list(selected)
+
+    def _store_room(self, entity_id: str, user_input: dict[str, Any]) -> None:
+        self._data[CONF_ROOMS][entity_id] = {
+            "name": self._room_name(entity_id),
+            CONF_ROOM_TARGET: float(user_input[CONF_ROOM_TARGET]),
+            CONF_ROOM_WEIGHT: float(user_input[CONF_ROOM_WEIGHT]),
+            CONF_ROOM_EXTRA_HEAT: bool(user_input[CONF_ROOM_EXTRA_HEAT]),
+        }
+
+
+class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
+    """Initial setup."""
+
+    VERSION = 1
+
+    def __init__(self) -> None:
+        self._data = {}
+        self._suggestions = {}
+        self._suggested_rooms: list[str] = []
+        self._room_queue = []
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Step 1: name and outdoor temperature."""
+        if not self._suggestions:
+            self._init_suggestions()
+        if user_input is not None:
+            self._data[CONF_NAME] = user_input[CONF_NAME]
+            self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
+            return await self.async_step_circuit()
+        schema = vol.Schema({vol.Required(CONF_NAME, default="Heat Curve Advisor"): str}).extend(
+            self._schema_general().schema
+        )
+        return self.async_show_form(
+            step_id="user",
+            data_schema=schema,
+            description_placeholders={"hints": self._hints([CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])},
+        )
+
+    async def async_step_circuit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Step 2: heating circuit and curve model."""
+        if user_input is not None:
+            self._clean(
+                user_input,
+                [
+                    CONF_EMITTER,
+                    CONF_FLOW_TARGET,
+                    CONF_FLOW_ACTUAL,
+                    CONF_RETURN,
+                    CONF_MAX_FLOW,
+                    CONF_CURVE_MODEL,
+                ],
+            )
+            if self._data[CONF_CURVE_MODEL] == "none":
+                return await self.async_step_energy()
+            return await self.async_step_curve()
+        return self.async_show_form(
+            step_id="circuit",
+            data_schema=self._schema_circuit(),
+            description_placeholders={
+                "hints": self._hints([CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN])
+            },
+        )
+
+    async def async_step_curve(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Step 3: current heating curve parameters."""
+        if user_input is not None:
+            self._store_curve(user_input)
+            return await self.async_step_energy()
+        return self.async_show_form(step_id="curve", data_schema=self._schema_curve())
+
+    async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Step 4: energy meters and status entities."""
+        keys = [
+            CONF_HEAT_HEATING,
+            CONF_ELEC_HEATING,
+            CONF_HEAT_DHW,
+            CONF_ELEC_DHW,
+            CONF_FLAG_ENTITIES,
+        ]
+        if user_input is not None:
+            self._clean(user_input, keys)
+            return await self.async_step_rooms()
+        return self.async_show_form(
+            step_id="energy",
+            data_schema=self._schema_energy(),
+            description_placeholders={"hints": self._hints(keys[:4])},
+        )
+
+    async def async_step_rooms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Step 5: room sensors."""
+        if user_input is not None:
+            self._start_rooms(user_input[CONF_ROOMS])
+            return await self.async_step_room()
+        return self.async_show_form(step_id="rooms", data_schema=self._schema_rooms())
+
+    async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Step 6 (per room): target, weight, extra heat source."""
+        if user_input is not None:
+            self._store_room(self._room_queue.pop(0), user_input)
+        if not self._room_queue:
+            return self.async_create_entry(title=self._data.pop(CONF_NAME), data=self._data)
+        entity_id = self._room_queue[0]
+        return self.async_show_form(
+            step_id="room",
+            data_schema=self._schema_room(entity_id),
+            description_placeholders={"room": self._room_name(entity_id)},
+        )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Options flow."""
+        return HeatCurveAdvisorOptionsFlow()
+
+
+class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
+    """Change settings later; menu based."""
+
+    def __init__(self) -> None:
+        self._data = {}
+        self._suggestions = {}
+        self._suggested_rooms = []
+        self._room_queue = []
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Main menu."""
+        if not self._data:
+            self._data = {**self.config_entry.data, **self.config_entry.options}
+            self._init_suggestions()
+        menu = ["general", "circuit"]
+        if self._data.get(CONF_CURVE_MODEL, "none") != "none":
+            menu.append("curve")
+        menu += ["energy", "rooms", "advanced", "virtual", "finish"]
+        return self.async_show_menu(step_id="init", menu_options=menu)
+
+    async def async_step_general(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Outdoor temperature."""
+        if user_input is not None:
+            self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
+            return await self.async_step_init()
+        return self.async_show_form(
+            step_id="general",
+            data_schema=self._schema_general(),
+            description_placeholders={"hints": "-"},
+        )
+
+    async def async_step_circuit(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Heating circuit."""
+        if user_input is not None:
+            self._clean(
+                user_input,
+                [
+                    CONF_EMITTER,
+                    CONF_FLOW_TARGET,
+                    CONF_FLOW_ACTUAL,
+                    CONF_RETURN,
+                    CONF_MAX_FLOW,
+                    CONF_CURVE_MODEL,
+                ],
+            )
+            if self._data[CONF_CURVE_MODEL] != "none":
+                return await self.async_step_curve()
+            return await self.async_step_init()
+        return self.async_show_form(
+            step_id="circuit",
+            data_schema=self._schema_circuit(),
+            description_placeholders={"hints": "-"},
+        )
+
+    async def async_step_curve(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Heating curve parameters."""
+        if user_input is not None:
+            self._store_curve(user_input)
+            return await self.async_step_init()
+        return self.async_show_form(step_id="curve", data_schema=self._schema_curve())
+
+    async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Energy meters."""
+        if user_input is not None:
+            self._clean(
+                user_input,
+                [
+                    CONF_HEAT_HEATING,
+                    CONF_ELEC_HEATING,
+                    CONF_HEAT_DHW,
+                    CONF_ELEC_DHW,
+                    CONF_FLAG_ENTITIES,
+                ],
+            )
+            return await self.async_step_init()
+        return self.async_show_form(
+            step_id="energy",
+            data_schema=self._schema_energy(),
+            description_placeholders={"hints": "-"},
+        )
+
+    async def async_step_rooms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Room sensors."""
+        if user_input is not None:
+            self._start_rooms(user_input[CONF_ROOMS])
+            return await self.async_step_room()
+        return self.async_show_form(step_id="rooms", data_schema=self._schema_rooms())
+
+    async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Per room settings."""
+        if user_input is not None:
+            self._store_room(self._room_queue.pop(0), user_input)
+        if not self._room_queue:
+            return await self.async_step_init()
+        entity_id = self._room_queue[0]
+        return self.async_show_form(
+            step_id="room",
+            data_schema=self._schema_room(entity_id),
+            description_placeholders={"room": self._room_name(entity_id)},
+        )
+
+    async def async_step_advanced(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Analysis window and filters."""
+        if user_input is not None:
+            self._data.update(user_input)
+            return await self.async_step_init()
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_LOOKBACK_DAYS,
+                    default=self._data.get(CONF_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS),
+                ): _number(14, 365, 1),
+                vol.Required(
+                    CONF_NIGHT_START, default=self._data.get(CONF_NIGHT_START, 23)
+                ): _number(0, 23, 1),
+                vol.Required(CONF_NIGHT_END, default=self._data.get(CONF_NIGHT_END, 6)): _number(
+                    0, 23, 1
+                ),
+                vol.Required(
+                    CONF_MAX_VALID_ROOM, default=self._data.get(CONF_MAX_VALID_ROOM, 24.0)
+                ): _number(20, 30, 0.5, UnitOfTemperature.CELSIUS),
+            }
+        )
+        return self.async_show_form(step_id="advanced", data_schema=schema)
+
+    async def async_step_virtual(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Virtual room sensor; writing needs explicit risk acceptance."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            write = user_input.get(CONF_VIRTUAL_WRITE, False)
+            if write and not user_input.get(CONF_VIRTUAL_ACCEPT):
+                errors[CONF_VIRTUAL_ACCEPT] = "accept_required"
+            elif write and not user_input.get(CONF_VIRTUAL_TARGET):
+                errors[CONF_VIRTUAL_TARGET] = "target_required"
+            else:
+                self._clean(user_input, [CONF_VIRTUAL_ROOMS, CONF_VIRTUAL_TARGET])
+                self._data[CONF_VIRTUAL_WRITE] = write
+                self._data[CONF_VIRTUAL_ACCEPT] = bool(user_input.get(CONF_VIRTUAL_ACCEPT))
+                return await self.async_step_init()
+        schema = vol.Schema(
+            {
+                _opt(CONF_VIRTUAL_ROOMS, self._data.get(CONF_VIRTUAL_ROOMS)): ROOM_SENSORS,
+                vol.Required(
+                    CONF_VIRTUAL_WRITE, default=self._data.get(CONF_VIRTUAL_WRITE, False)
+                ): selector.BooleanSelector(),
+                _opt(CONF_VIRTUAL_TARGET, self._data.get(CONF_VIRTUAL_TARGET)): WRITE_TARGET,
+                vol.Required(
+                    CONF_VIRTUAL_ACCEPT, default=self._data.get(CONF_VIRTUAL_ACCEPT, False)
+                ): selector.BooleanSelector(),
+            }
+        )
+        return self.async_show_form(step_id="virtual", data_schema=schema, errors=errors)
+
+    async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Save everything."""
+        return self.async_create_entry(data=self._data)
