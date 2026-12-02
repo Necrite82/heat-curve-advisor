@@ -1,0 +1,20 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+node_modules/
+dist/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# never commit real data or secrets
+*.db
+*.sqlite
+secrets.yaml
+.env
+private/

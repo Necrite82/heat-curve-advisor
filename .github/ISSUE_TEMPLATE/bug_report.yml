@@ -1,0 +1,35 @@
+name: Bug report / Fehlermeldung
+description: Something does not work as expected / Etwas funktioniert nicht wie erwartet
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not post IP addresses, URLs, tokens, names or locations. / Bitte keine IP-Adressen, URLs, Tokens, Namen oder Orte posten.
+  - type: input
+    id: version
+    attributes:
+      label: Integration version
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    id: heatpump
+    attributes:
+      label: Heat pump (manufacturer, model) and HA integration used (e.g. EMS-ESP)
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics (download from the integration page, anonymised)
+      render: json

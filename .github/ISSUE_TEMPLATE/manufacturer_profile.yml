@@ -1,0 +1,39 @@
+name: Manufacturer profile / Hersteller-Profil
+description: Help support your heat pump / Hilf mit, deine Wärmepumpe zu unterstützen
+labels: [profile]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not post IP addresses, URLs, tokens, names or locations. / Bitte keine IP-Adressen, URLs, Tokens, Namen oder Orte posten.
+  - type: input
+    id: heatpump
+    attributes:
+      label: Manufacturer and model
+    validations:
+      required: true
+  - type: input
+    id: integration
+    attributes:
+      label: Home Assistant integration (e.g. EMS-ESP, HeishaMon, myPyllant, ViCare, Onecta)
+    validations:
+      required: true
+  - type: textarea
+    id: entities
+    attributes:
+      label: Entity names (pattern) for outdoor temp, flow target/actual, return, heat and electrical energy (heating / DHW), compressor status
+      description: Replace anything personal with placeholders.
+    validations:
+      required: true
+  - type: textarea
+    id: curve
+    attributes:
+      label: How is the heating curve set? (parameters, ranges, entity names if writable)
+      description: e.g. design temperature + offset, slope + level, curve number, support points
+    validations:
+      required: true
+  - type: dropdown
+    id: emitters
+    attributes:
+      label: Heat emitters
+      options: [Radiators, Underfloor, Mixed, Fan coils, Other]
