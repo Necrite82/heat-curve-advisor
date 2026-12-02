@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -15,6 +16,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import EntityCategory, UnitOfPower, UnitOfTemperature
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from .analysis.engine import AnalysisResult
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
@@ -185,6 +187,7 @@ async def async_setup_entry(
     """Set up sensors."""
     coordinator = entry.runtime_data
     entities: list[SensorEntity] = [HeatCurveSensor(coordinator, desc) for desc in SENSORS]
+    entities.append(BaselineSensor(coordinator))
     if coordinator.virtual is not None:
         entities.append(VirtualRoomSensor(coordinator))
     async_add_entities(entities)
@@ -246,3 +249,30 @@ class VirtualRoomSensor(HeatCurveEntity, SensorEntity):
     def available(self) -> bool:
         """Unavailable if too few plausible rooms."""
         return self._manager.value is not None
+
+
+class BaselineSensor(HeatCurveEntity, SensorEntity):
+    """When the original settings were saved, with the saved values."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: HeatCurveCoordinator) -> None:
+        super().__init__(coordinator, "baseline")
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Time the baseline was taken."""
+        base = self.coordinator.baseline
+        return dt_util.parse_datetime(base["ts"]) if base else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Saved values."""
+        base = self.coordinator.baseline
+        if not base:
+            return None
+        return {
+            "curve_params": base.get("curve_params", {}),
+            "settings": {eid: item["state"] for eid, item in base.get("entities", {}).items()},
+        }

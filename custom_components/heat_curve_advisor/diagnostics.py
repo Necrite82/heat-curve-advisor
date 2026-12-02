@@ -80,5 +80,12 @@ async def async_get_config_entry_diagnostics(
     return {
         "config": _anonymise(coordinator.conf),
         "changes": len(coordinator.changes),
+        "baseline": None
+        if coordinator.baseline is None
+        else {
+            "ts": coordinator.baseline.get("ts"),
+            "curve_params": coordinator.baseline.get("curve_params"),
+            "settings": len(coordinator.baseline.get("entities", {})),
+        },
         "result": result,
     }

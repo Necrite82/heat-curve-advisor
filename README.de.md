@@ -39,6 +39,7 @@ Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzei
 - Sensoren: Gebäude-Wärmeverlust, Heizgrenze, Heizlast bei −10/−15/−20 °C, gemessene Kurvensteigung und Vorlauf bei 0 °C, Außentemperatur bei Erreichen des max. Vorlaufs, Engpassraum, Empfehlung (mit Parametern alt/neu, Begründung und Kostenwirkung), Datenstunden
 - Buttons: „Ich habe die Heizkurve geändert“ (startet Beobachtungsphase), „Jetzt neu berechnen“
 - Optional virtueller Raumfühler; Schreiben in die Regelung nur nach ausdrücklichem Einschalten mit Risiko-Bestätigung, plus Schalter zum sofortigen Stoppen
+- Ausgangswerte der Regelung werden einmal nach der Installation gesichert (nie automatisch überschrieben); Wiederherstellen im Optionsmenü nach Vorschau und ausdrücklicher Bestätigung
 - Reparatur-Hinweise für Sensoren ohne Langzeitstatistik, anonymisierte Diagnose
 - Kurvenmodelle: Bosch/Buderus, Viessmann, Vaillant (Näherung), Zwei-Punkt-Kurven, unbekannt
 

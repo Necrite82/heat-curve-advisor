@@ -23,7 +23,7 @@ CONFIG = {
     "max_flow": 60,
     "curve_model": "buderus",
     "curve_params": {"design": 55, "footpoint": 25, "offset": 0, "t_design": -10},
-    "curve_entities": {},
+    "curve_entities": {"design": "number.hc1_designtemp"},
     "rooms": {
         "sensor.room_1": {"name": "Room 1", "target": 21, "weight": 1, "extra_heat": False},
     },
@@ -37,6 +37,7 @@ def _states(hass: HomeAssistant) -> None:
     hass.states.async_set("sensor.boiler_nrgsuppheating", "1000", ENERGY)
     hass.states.async_set("sensor.room_1", "21.0", TEMP)
     hass.states.async_set("sensor.room_2", "20.5", TEMP)
+    hass.states.async_set("number.hc1_designtemp", "55", {"min": 30, "max": 90, "step": 1})
 
 
 async def test_config_flow(hass: HomeAssistant, recorder_mock) -> None:
@@ -109,5 +110,16 @@ async def test_setup_without_statistics(hass: HomeAssistant, recorder_mock) -> N
     assert "sensor.room_1" not in text
     assert "Room 1" not in text
     assert diag["result"]["recommendation"]["status"] == "insufficient_data"
+
+    # Baseline taken once, not overwritten by later changes.
+    coordinator = entry.runtime_data
+    assert coordinator.baseline["entities"]["number.hc1_designtemp"]["state"] == "55"
+    assert coordinator.baseline["curve_params"]["design"] == 55.0
+    hass.states.async_set("number.hc1_designtemp", "58", {"min": 30, "max": 90, "step": 1})
+    await coordinator.async_refresh()
+    assert coordinator.baseline["entities"]["number.hc1_designtemp"]["state"] == "55"
+    actions, _ = coordinator.plan_restore()
+    assert [(a.entity_id, a.data) for a in actions] == [("number.hc1_designtemp", {"value": 55.0})]
+    assert hass.states.get("sensor.house_original_settings_saved") is not None
 
     assert await hass.config_entries.async_unload(entry.entry_id)

@@ -401,6 +401,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self._suggestions = {}
         self._suggested_rooms = []
         self._room_queue = []
+        self._restore_result: tuple[str, str] = ("-", "-")
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Main menu."""
@@ -410,7 +411,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         menu = ["general", "circuit"]
         if self._data.get(CONF_CURVE_MODEL, "none") != "none":
             menu.append("curve")
-        menu += ["energy", "rooms", "advanced", "virtual", "finish"]
+        menu += ["energy", "rooms", "advanced", "virtual", "baseline", "restore", "finish"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_general(
@@ -553,6 +554,93 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             }
         )
         return self.async_show_form(step_id="virtual", data_schema=schema, errors=errors)
+
+    def _coordinator(self) -> Any:
+        """Coordinator of the loaded entry (None if not loaded)."""
+        return getattr(self.config_entry, "runtime_data", None)
+
+    async def async_step_baseline(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Show the saved baseline; renew it only with confirmation."""
+        coordinator = self._coordinator()
+        if coordinator is None:
+            return self.async_abort(reason="not_loaded")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if user_input.get("renew") and not user_input.get("confirm"):
+                errors["confirm"] = "confirm_required"
+            else:
+                if user_input.get("renew"):
+                    await coordinator.async_update_baseline(force=True)
+                return await self.async_step_init()
+        base = coordinator.baseline or {}
+        lines = [f"- {k}: {v}" for k, v in sorted(base.get("curve_params", {}).items())]
+        lines += [
+            f"- {eid}: {item['state']}" for eid, item in sorted(base.get("entities", {}).items())
+        ]
+        return self.async_show_form(
+            step_id="baseline",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("renew", default=False): selector.BooleanSelector(),
+                    vol.Required("confirm", default=False): selector.BooleanSelector(),
+                }
+            ),
+            errors=errors,
+            description_placeholders={
+                "ts": base.get("ts", "-"),
+                "values": "\n".join(lines) or "-",
+            },
+        )
+
+    async def async_step_restore(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Write the baseline back - only after explicit confirmation."""
+        coordinator = self._coordinator()
+        if coordinator is None or not coordinator.baseline:
+            return self.async_abort(reason="no_baseline")
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            if not user_input.get("confirm"):
+                errors["confirm"] = "confirm_required"
+            else:
+                done, skipped, failed = await coordinator.async_restore()
+                self._restore_result = (
+                    "\n".join(f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in done) or "-",
+                    "\n".join(f"- {k}: {v}" for k, v in {**skipped, **failed}.items()) or "-",
+                )
+                return await self.async_step_restore_result()
+        actions, skipped = coordinator.plan_restore()
+        return self.async_show_form(
+            step_id="restore",
+            data_schema=vol.Schema(
+                {vol.Required("confirm", default=False): selector.BooleanSelector()}
+            ),
+            errors=errors,
+            description_placeholders={
+                "ts": coordinator.baseline.get("ts", "-"),
+                "changes": "\n".join(
+                    f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in actions
+                )
+                or "-",
+                "skipped": "\n".join(f"- {k}: {v}" for k, v in skipped.items()) or "-",
+            },
+        )
+
+    async def async_step_restore_result(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Report what was written and what not."""
+        if user_input is not None:
+            return await self.async_step_init()
+        done, problems = self._restore_result
+        return self.async_show_form(
+            step_id="restore_result",
+            data_schema=vol.Schema({}),
+            description_placeholders={"done": done, "problems": problems},
+        )
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Save everything."""

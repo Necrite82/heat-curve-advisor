@@ -95,7 +95,9 @@
           "rooms": "Räume",
           "advanced": "Auswertung",
           "virtual": "Virtueller Raumfühler",
-          "finish": "Speichern"
+          "finish": "Speichern",
+          "baseline": "Ausgangswerte (Sicherung)",
+          "restore": "Ausgangswerte wiederherstellen"
         }
       },
       "general": {
@@ -187,11 +189,35 @@
           "virtual_target": "Ziel-Entität (z. B. Raumtemperatur der Fernbedienung)",
           "virtual_accept_risk": "Ich habe den Warnhinweis gelesen und übernehme das Risiko"
         }
+      },
+      "baseline": {
+        "title": "Ausgangswerte",
+        "description": "Automatisch gespeichert am {ts} (UTC) – die Einstellungen der Regelung vor Nutzung des Heizkurven-Assistenten. Sie werden nie automatisch überschrieben; Werte, die damals nicht verfügbar waren, werden später ergänzt. Sie sind auch in jeder Home-Assistant-Sicherung enthalten.\n\nGesichert werden kann nur, was in Home Assistant verfügbar ist. Einstellungen, die es nur am Regler gibt, bitte zusätzlich notieren.\n\n{values}",
+        "data": {
+          "renew": "Aktuelle Einstellungen als neue Ausgangswerte speichern",
+          "confirm": "Ja, die gespeicherten Ausgangswerte ersetzen"
+        }
+      },
+      "restore": {
+        "title": "Ausgangswerte wiederherstellen",
+        "description": "⚠️ Damit werden die Ausgangswerte vom {ts} (UTC) in deine Heizungsregelung zurückgeschrieben. Auf eigenes Risiko und ohne Gewähr – prüfe danach deine Heizung. Die aktuellen Werte werden vorher gesichert.\n\nWird geändert:\n{changes}\n\nNicht möglich:\n{skipped}",
+        "data": {
+          "confirm": "Ja, diese Werte in meine Heizungsregelung schreiben"
+        }
+      },
+      "restore_result": {
+        "title": "Wiederherstellung abgeschlossen",
+        "description": "Geschrieben:\n{done}\n\nNicht geschrieben:\n{problems}\n\nEine Beobachtungsphase wurde gestartet."
       }
     },
     "error": {
       "accept_required": "Bitte bestätige den Warnhinweis, um das Schreiben einzuschalten.",
-      "target_required": "Bitte wähle die Ziel-Entität."
+      "target_required": "Bitte wähle die Ziel-Entität.",
+      "confirm_required": "Bitte erst bestätigen."
+    },
+    "abort": {
+      "not_loaded": "Die Integration ist nicht geladen.",
+      "no_baseline": "Noch keine Ausgangswerte gespeichert."
     }
   },
   "selector": {
@@ -215,15 +241,33 @@
   },
   "entity": {
     "sensor": {
-      "heat_loss": { "name": "Gebäude-Wärmeverlust" },
-      "heating_limit": { "name": "Heizgrenze" },
-      "heat_load_minus_10": { "name": "Heizlast bei −10 °C" },
-      "heat_load_minus_15": { "name": "Heizlast bei −15 °C" },
-      "heat_load_minus_20": { "name": "Heizlast bei −20 °C" },
-      "curve_slope": { "name": "Gemessene Kurvensteigung" },
-      "curve_flow_at_0": { "name": "Gemessener Vorlauf bei 0 °C" },
-      "max_flow_reached_at": { "name": "Max. Vorlauf erreicht bei" },
-      "bottleneck_room": { "name": "Engpassraum" },
+      "heat_loss": {
+        "name": "Gebäude-Wärmeverlust"
+      },
+      "heating_limit": {
+        "name": "Heizgrenze"
+      },
+      "heat_load_minus_10": {
+        "name": "Heizlast bei −10 °C"
+      },
+      "heat_load_minus_15": {
+        "name": "Heizlast bei −15 °C"
+      },
+      "heat_load_minus_20": {
+        "name": "Heizlast bei −20 °C"
+      },
+      "curve_slope": {
+        "name": "Gemessene Kurvensteigung"
+      },
+      "curve_flow_at_0": {
+        "name": "Gemessener Vorlauf bei 0 °C"
+      },
+      "max_flow_reached_at": {
+        "name": "Max. Vorlauf erreicht bei"
+      },
+      "bottleneck_room": {
+        "name": "Engpassraum"
+      },
       "recommendation": {
         "name": "Empfehlung",
         "state": {
@@ -234,15 +278,28 @@
           "insufficient_data": "Noch zu wenig Daten"
         }
       },
-      "data_hours": { "name": "Datenstunden" },
-      "virtual_room_temperature": { "name": "Virtuelle Raumtemperatur" }
+      "data_hours": {
+        "name": "Datenstunden"
+      },
+      "virtual_room_temperature": {
+        "name": "Virtuelle Raumtemperatur"
+      },
+      "baseline": {
+        "name": "Ausgangswerte gespeichert"
+      }
     },
     "button": {
-      "curve_changed": { "name": "Ich habe die Heizkurve geändert" },
-      "recalculate": { "name": "Jetzt neu berechnen" }
+      "curve_changed": {
+        "name": "Ich habe die Heizkurve geändert"
+      },
+      "recalculate": {
+        "name": "Jetzt neu berechnen"
+      }
     },
     "switch": {
-      "virtual_write": { "name": "Virtuelle Raumtemperatur schreiben" }
+      "virtual_write": {
+        "name": "Virtuelle Raumtemperatur schreiben"
+      }
     }
   },
   "issues": {

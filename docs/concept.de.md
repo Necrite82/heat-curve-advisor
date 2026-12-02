@@ -140,6 +140,14 @@ Ziel: über die Zeit eine offene Datenbank vieler Anlagen, um Empfehlungen je An
 6. **„Erst Ventile, dann Kurve“:** ist nur ein Raum zu kalt, Empfehlung zuerst raumbezogen (Ventil öffnen, Heizkörper-Lüfter, Heizkörper größer), Kurve nur wenn mehrere Räume betroffen.
 7. **Voraussetzungen prüfen:** Sensoren brauchen `state_class` (sonst keine Langzeitstatistik) → Hinweis mit Anleitung; neue Sensoren ohne Verlauf → Lernphase anzeigen.
 
+### 3.14 Ausgangswerte und Notfall-Rückfall (MVP)
+- **Einmal automatisch nach der Installation** speichert die Integration die Einstellungen der Regelung: alle Heizkurven-Parameter sowie alle Einstellungs-Entitäten (number/select) der Geräte, zu denen die gewählten Heizungs-Entitäten gehören (z. B. komplettes EMS-ESP-Thermostat und -Kessel).
+- **Nie automatisch überschrieben.** Waren Werte beim ersten Mal nicht verfügbar (z. B. MQTT noch nicht verbunden), werden nur diese später ergänzt. Gespeichert in `.storage` → auch in jeder HA-Sicherung enthalten.
+- **Ansehen:** Diagnose-Sensor „Ausgangswerte gespeichert“ (Zeitpunkt, Werte als Attribute) und Menüpunkt „Ausgangswerte“.
+- **Neu speichern** nur bewusst im Menü mit Bestätigung.
+- **Wiederherstellen** im Menü: zeigt vorher genau, welche Werte sich ändern (alt → Ausgangswert) und was nicht geht (nicht verfügbar, außerhalb des Bereichs, Option fehlt); schreibt erst nach Bestätigung mit Warnhinweis. Die Werte unmittelbar davor werden gesichert, eine Beobachtungsphase startet.
+- Grenze: Gesichert werden kann nur, was in HA als Entität vorhanden ist – Hinweis, Einstellungen nur am Regler zusätzlich zu notieren.
+
 ### 3.13 Später / nice to have (Phase 4+)
 - Bericht für den Heizungsbauer (PDF/CSV): Heizlast, Kurve, Engpassräume, Arbeitszahl.
 - Heizgrenze/Sommerbetrieb-Empfehlung.
@@ -184,7 +192,7 @@ Die Sensoren sind die Basis; erlebbar wird es über eine **eigene Seite in der H
 | Phase | Inhalt | Ziel |
 |---|---|---|
 | 0 Konzept | dieses Dokument | freigegeben |
-| 1 MVP (öffentlich, Beta) | Config Flow, Gebäude (3.1), Kurve (3.2), Räume (3.3), **Empfehlung (3.4)**, Grundlagen 3.12 Nr. 1–4 + 7, virtueller Raumfühler (3.7, Schreiben nur mit Freischaltung), Tests mit Referenzdaten | läuft auf der Referenzanlage über HACS (benutzerdefiniertes Repo) |
+| 1 MVP (öffentlich, Beta) | Config Flow, Gebäude (3.1), Kurve (3.2), Räume (3.3), **Empfehlung (3.4)**, Grundlagen 3.12 Nr. 1–4 + 7, Ausgangswerte/Notfall-Rückfall (3.14), virtueller Raumfühler (3.7, Schreiben nur mit Freischaltung), Tests mit Referenzdaten | läuft auf der Referenzanlage über HACS (benutzerdefiniertes Repo) |
 | 2 Beratung + Oberfläche | Effizienz (3.5), Repairs (3.9), Sonne + Ventil-vor-Kurve (3.12 Nr. 5–6), Seitenleisten-Panel mit Haus, interaktiver Heizkurve inkl. „Was wäre wenn“, Empfehlungskarte (3a; Design-Entwurf vorab) | Ergebnis deckt sich mit der Handanalyse der Referenzanlage |
 | 3 Bekannt machen | Doku de/en, Beispiele je Hersteller, Vorlagen für Fehlermeldungen/Hersteller-Profile, Hinweis „Hobby-Projekt, Antworten können dauern“, Antrag HACS-Standardkatalog, Forum-Beitrag | erste Fremdnutzer |
 | 4 Ausbau | Frost-Vorschau (3.6), Kalibrier-Helfer (3.8), manuelle Datenspende (3.10), restliche Oberfläche (Frost-Band, Effizienz-Ansicht, Lernphase), Feedback anderer Hersteller | — |

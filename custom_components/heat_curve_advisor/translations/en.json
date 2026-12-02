@@ -95,7 +95,9 @@
           "rooms": "Rooms",
           "advanced": "Analysis",
           "virtual": "Virtual room sensor",
-          "finish": "Save"
+          "finish": "Save",
+          "baseline": "Original settings (backup)",
+          "restore": "Restore original settings"
         }
       },
       "general": {
@@ -187,11 +189,35 @@
           "virtual_target": "Target entity (e.g. remote room temperature)",
           "virtual_accept_risk": "I have read the warning and accept the risk"
         }
+      },
+      "baseline": {
+        "title": "Original settings",
+        "description": "Saved automatically on {ts} (UTC) – the controller settings before the Heat Curve Advisor was used. They are never overwritten automatically; values that were unavailable at that time are added later. They are also contained in every Home Assistant backup.\n\nOnly settings available in Home Assistant can be saved. Please also write down settings that exist only on the controller.\n\n{values}",
+        "data": {
+          "renew": "Save current settings as new original settings",
+          "confirm": "Yes, replace the saved original settings"
+        }
+      },
+      "restore": {
+        "title": "Restore original settings",
+        "description": "⚠️ This writes the original settings from {ts} (UTC) back to your heating controller. At your own risk and without warranty – check your heating afterwards. The current values are saved first.\n\nWill be changed:\n{changes}\n\nNot possible:\n{skipped}",
+        "data": {
+          "confirm": "Yes, write these values to my heating controller"
+        }
+      },
+      "restore_result": {
+        "title": "Restore finished",
+        "description": "Written:\n{done}\n\nNot written:\n{problems}\n\nAn observation period has started."
       }
     },
     "error": {
       "accept_required": "Please confirm the warning to enable writing.",
-      "target_required": "Please select the target entity."
+      "target_required": "Please select the target entity.",
+      "confirm_required": "Please confirm first."
+    },
+    "abort": {
+      "not_loaded": "The integration is not loaded.",
+      "no_baseline": "No original settings saved yet."
     }
   },
   "selector": {
@@ -215,15 +241,33 @@
   },
   "entity": {
     "sensor": {
-      "heat_loss": { "name": "Building heat loss" },
-      "heating_limit": { "name": "Heating limit" },
-      "heat_load_minus_10": { "name": "Heat load at −10 °C" },
-      "heat_load_minus_15": { "name": "Heat load at −15 °C" },
-      "heat_load_minus_20": { "name": "Heat load at −20 °C" },
-      "curve_slope": { "name": "Measured curve slope" },
-      "curve_flow_at_0": { "name": "Measured flow at 0 °C" },
-      "max_flow_reached_at": { "name": "Max. flow reached at" },
-      "bottleneck_room": { "name": "Bottleneck room" },
+      "heat_loss": {
+        "name": "Building heat loss"
+      },
+      "heating_limit": {
+        "name": "Heating limit"
+      },
+      "heat_load_minus_10": {
+        "name": "Heat load at −10 °C"
+      },
+      "heat_load_minus_15": {
+        "name": "Heat load at −15 °C"
+      },
+      "heat_load_minus_20": {
+        "name": "Heat load at −20 °C"
+      },
+      "curve_slope": {
+        "name": "Measured curve slope"
+      },
+      "curve_flow_at_0": {
+        "name": "Measured flow at 0 °C"
+      },
+      "max_flow_reached_at": {
+        "name": "Max. flow reached at"
+      },
+      "bottleneck_room": {
+        "name": "Bottleneck room"
+      },
       "recommendation": {
         "name": "Recommendation",
         "state": {
@@ -234,15 +278,28 @@
           "insufficient_data": "Not enough data yet"
         }
       },
-      "data_hours": { "name": "Hours of data" },
-      "virtual_room_temperature": { "name": "Virtual room temperature" }
+      "data_hours": {
+        "name": "Hours of data"
+      },
+      "virtual_room_temperature": {
+        "name": "Virtual room temperature"
+      },
+      "baseline": {
+        "name": "Original settings saved"
+      }
     },
     "button": {
-      "curve_changed": { "name": "I changed the heating curve" },
-      "recalculate": { "name": "Recalculate now" }
+      "curve_changed": {
+        "name": "I changed the heating curve"
+      },
+      "recalculate": {
+        "name": "Recalculate now"
+      }
     },
     "switch": {
-      "virtual_write": { "name": "Write virtual room temperature" }
+      "virtual_write": {
+        "name": "Write virtual room temperature"
+      }
     }
   },
   "issues": {

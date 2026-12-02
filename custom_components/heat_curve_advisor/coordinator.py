@@ -15,12 +15,13 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_ON, UnitOfTemperature
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
+from .analysis.baseline import RestoreAction, capture, merge_missing, plan_restore
 from .analysis.curves import build_model
 from .analysis.data import HourRecord
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
@@ -49,6 +50,7 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_VIRTUAL_TARGET,
     DEFAULT_LOOKBACK_DAYS,
     DOMAIN,
     STORAGE_VERSION,
@@ -120,6 +122,10 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self.current_params: dict[str, float] = {}
         # VirtualRoomManager, set in __init__.py if configured.
         self.virtual: Any = None
+        # Settings before installation; never overwritten automatically.
+        self.baseline: dict[str, Any] | None = None
+        # Settings right before the last restore (to undo a restore).
+        self.pre_restore: dict[str, Any] | None = None
 
     @property
     def conf(self) -> dict[str, Any]:
@@ -138,9 +144,98 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         stored = await self._store.async_load() or {}
         self.changes = stored.get("changes", [])
         self._last_params = stored.get("params")
+        self.baseline = stored.get("baseline")
+        self.pre_restore = stored.get("pre_restore")
 
     async def _async_save(self) -> None:
-        await self._store.async_save({"changes": self.changes[-50:], "params": self._last_params})
+        await self._store.async_save(
+            {
+                "changes": self.changes[-50:],
+                "params": self._last_params,
+                "baseline": self.baseline,
+                "pre_restore": self.pre_restore,
+            }
+        )
+
+    # --- baseline / emergency fallback ---------------------------------
+
+    def settings_entities(self) -> set[str]:
+        """Controller settings worth saving.
+
+        The configured curve entities plus every number/select entity on the
+        devices of the configured heating entities (e.g. the whole EMS-ESP
+        thermostat and boiler). The virtual room sensor target is excluded:
+        it is a measurement, not a setting.
+        """
+        conf = self.conf
+        ids = set(conf.get(CONF_CURVE_ENTITIES, {}).values())
+        sources = [conf.get(k) for k in TEMP_FIELDS if k != CONF_OUTDOOR] + list(ids)
+        ent_reg = er.async_get(self.hass)
+        devices = {
+            e.device_id for eid in sources if eid and (e := ent_reg.async_get(eid)) and e.device_id
+        }
+        for device_id in devices:
+            for e in er.async_entries_for_device(ent_reg, device_id):
+                if e.domain in ("number", "select") and not e.disabled_by:
+                    ids.add(e.entity_id)
+        ids.discard(conf.get(CONF_VIRTUAL_TARGET))
+        return ids
+
+    def _states(self, ids: set[str]) -> dict[str, tuple[str | None, dict[str, Any]]]:
+        out: dict[str, tuple[str | None, dict[str, Any]]] = {}
+        for eid in ids:
+            state = self.hass.states.get(eid)
+            if state is not None:
+                out[eid] = (state.state, dict(state.attributes))
+        return out
+
+    async def async_update_baseline(self, force: bool = False) -> None:
+        """Take the baseline once; later only add values that were missing."""
+        snapshot = capture(self._states(self.settings_entities()))
+        if self.baseline is None or force:
+            self.baseline = {
+                "ts": dt_util.utcnow().isoformat(),
+                "curve_params": dict(self.current_params),
+                "entities": snapshot,
+            }
+            await self._async_save()
+            return
+        merged = merge_missing(self.baseline.get("entities", {}), snapshot)
+        params = {**self.current_params, **self.baseline.get("curve_params", {})}
+        if merged != self.baseline.get("entities") or params != self.baseline.get("curve_params"):
+            self.baseline["entities"] = merged
+            self.baseline["curve_params"] = params
+            await self._async_save()
+
+    def plan_restore(self) -> tuple[list[RestoreAction], dict[str, str]]:
+        """What a restore would change (nothing is written here)."""
+        entities = (self.baseline or {}).get("entities", {})
+        return plan_restore(entities, self._states(set(entities)))
+
+    async def async_restore(self) -> tuple[list[RestoreAction], dict[str, str], dict[str, str]]:
+        """Write the baseline back. Only called after explicit user confirmation."""
+        actions, skipped = self.plan_restore()
+        self.pre_restore = {
+            "ts": dt_util.utcnow().isoformat(),
+            "entities": capture(self._states(set((self.baseline or {}).get("entities", {})))),
+        }
+        await self._async_save()
+        done: list[RestoreAction] = []
+        failed: dict[str, str] = {}
+        for action in actions:
+            try:
+                await self.hass.services.async_call(
+                    action.domain,
+                    action.service,
+                    {"entity_id": action.entity_id, **action.data},
+                    blocking=True,
+                )
+                done.append(action)
+            except Exception as err:  # report every failure to the user, never abort
+                failed[action.entity_id] = str(err)
+        if done:
+            await self.async_mark_changed("restore")
+        return done, skipped, failed
 
     async def async_mark_changed(self, source: str = "button") -> None:
         """Record that the user changed the heating curve now."""
@@ -193,6 +288,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
     async def _async_update_data(self) -> AnalysisResult:
         conf = self.conf
         await self._detect_param_change()
+        await self.async_update_baseline()
 
         end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
         start = end - timedelta(days=int(conf.get(CONF_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS)))
