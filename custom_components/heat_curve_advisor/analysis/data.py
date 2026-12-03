@@ -63,20 +63,28 @@ class DayRecord:
     elec_heating: float | None
     heat_dhw: float | None
     elec_dhw: float | None
+    # Number of hours the energy sums cover (23-25 on DST days).
+    energy_hours: int = 24
 
 
-def _sum(values: list[float | None], min_count: int) -> float | None:
-    """Daily energy sum, or None if too many hours are missing.
+# Energy sums need a complete day: one missing meter hour already makes a
+# day look like one with less heat demand (the building model would
+# underestimate the heat load). 23 allows the short DST day.
+MIN_ENERGY_HOURS = 23
 
-    Summing a day with gaps would make it look like a day with little heat
-    demand and distort the building model.
-    """
-    vals = [v for v in values if v is not None]
-    return sum(vals) if len(vals) >= min_count else None
+
+def _sum(values: list[float | None]) -> float | None:
+    """Daily energy sum, or None unless every hour of the day has a value."""
+    if len(values) < MIN_ENERGY_HOURS or any(v is None for v in values):
+        return None
+    return sum(v for v in values if v is not None)
 
 
 def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayRecord]:
-    """Group hours by local date. Days with fewer than `min_hours` are dropped."""
+    """Group hours by local date. Days with fewer than `min_hours` are dropped.
+
+    Temperatures need `min_hours`; energy sums need every hour of the day.
+    """
     by_day: dict[date, list[HourRecord]] = {}
     for rec in hours:
         by_day.setdefault(rec.local_date, []).append(rec)
@@ -90,10 +98,11 @@ def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayReco
                 day=day,
                 t_out=sum(temps) / len(temps),
                 hours=len(temps),
-                heat_heating=_sum([r.heat_heating for r in recs], min_hours),
-                elec_heating=_sum([r.elec_heating for r in recs], min_hours),
-                heat_dhw=_sum([r.heat_dhw for r in recs], min_hours),
-                elec_dhw=_sum([r.elec_dhw for r in recs], min_hours),
+                heat_heating=_sum([r.heat_heating for r in recs]),
+                elec_heating=_sum([r.elec_heating for r in recs]),
+                heat_dhw=_sum([r.heat_dhw for r in recs]),
+                elec_dhw=_sum([r.elec_dhw for r in recs]),
+                energy_hours=len(recs),
             )
         )
     return days

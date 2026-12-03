@@ -101,6 +101,20 @@ def test_days_with_missing_energy_hours_are_not_used():
     assert full is not None
 
 
+def test_four_missing_energy_hours_do_not_lower_heat_load():
+    """20 of 24 meter hours: the day is dropped instead of underestimated."""
+    hours = make_hours()
+    full = analyse_building(aggregate_days(hours))
+    for h in hours:
+        if h.local_hour < 4:
+            h.heat_heating = None
+    assert all(d.heat_heating is None for d in aggregate_days(hours))
+    assert analyse_building(aggregate_days(hours)) is None
+    # a complete day is still used and divided by its real number of hours
+    assert full is not None
+    assert full.heat_load(-10) == pytest.approx(7.0, abs=0.5)
+
+
 # --- no wild extrapolation --------------------------------------------------
 
 

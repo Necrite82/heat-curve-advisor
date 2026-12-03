@@ -16,6 +16,7 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 import voluptuous as vol
 
+from .analysis.baseline import same_value
 from .analysis.curves import MODELS
 from .const import (
     CONF_CURVE_ENTITIES,
@@ -349,16 +350,25 @@ async def ws_restore_apply(
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
     coordinator = entry.runtime_data
-    shown = {a.get("entity_id"): str(a.get("current")) for a in msg["actions"]}
+    shown = {
+        a.get("entity_id"): (str(a.get("current")), str(a.get("baseline"))) for a in msg["actions"]
+    }
     actions, _ = coordinator.plan_restore()
-    # Only what the user saw; an entity whose value changed since is skipped
-    # by async_restore (it compares with the previewed value).
-    previewed = [a for a in actions if a.entity_id in shown]
-    previewed = [
-        type(a)(a.entity_id, a.domain, a.service, a.data, shown[a.entity_id], a.baseline)
-        for a in previewed
-    ]
+    # Only what the user saw: the target value must be the one shown (the
+    # saved original settings may have been renewed since the preview), and an
+    # entity whose current value changed since is skipped by async_restore.
+    previewed = []
+    target_changed: dict[str, str] = {}
+    for a in actions:
+        if a.entity_id not in shown:
+            continue
+        current, target = shown[a.entity_id]
+        if not same_value(a.baseline, target):
+            target_changed[a.entity_id] = "changed_since_preview"
+            continue
+        previewed.append(type(a)(a.entity_id, a.domain, a.service, a.data, current, a.baseline))
     done, skipped, failed = await coordinator.async_restore(previewed)
+    skipped = {**target_changed, **skipped}
     connection.send_result(
         msg["id"],
         {

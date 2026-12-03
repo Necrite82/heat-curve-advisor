@@ -52,7 +52,7 @@ def analyse_building(days: list[DayRecord]) -> BuildingResult | None:
         if heat is None or heat < MIN_DAY_HEAT_KWH or d.t_out > MAX_DAY_TEMP:
             continue
         xs.append(d.t_out)
-        ys.append(heat / 24.0)
+        ys.append(heat / d.energy_hours)  # mean power in kW
     if len(xs) < 5:
         return None
     fit = robust_linear_fit(xs, ys)

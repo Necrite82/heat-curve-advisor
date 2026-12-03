@@ -74,7 +74,7 @@ def merge_missing(baseline: dict[str, dict], snapshot: dict[str, dict]) -> dict[
     return merged
 
 
-def _same(a: str, b: str) -> bool:
+def same_value(a: str, b: str) -> bool:
     try:
         return abs(float(a) - float(b)) < 1e-6
     except ValueError:
@@ -103,7 +103,7 @@ def plan_restore(
             if value is None:
                 skipped[entity_id] = reason or "invalid"
                 continue
-            if _same(str(state), str(value)):
+            if same_value(str(state), str(value)):
                 continue
             low, high = attrs.get("min"), attrs.get("max")
             if (low is not None and value < low) or (high is not None and value > high):
@@ -115,7 +115,7 @@ def plan_restore(
                 )
             )
         else:
-            if _same(str(state), target):
+            if same_value(str(state), target):
                 continue
             if target not in attrs.get("options", []):
                 skipped[entity_id] = "option_missing"
@@ -137,7 +137,7 @@ def still_as_previewed(
     skipped: dict[str, str] = {}
     for action in actions:
         state = current.get(action.entity_id, (None, {}))[0]
-        if state is None or not _same(str(state), action.current):
+        if state is None or not same_value(str(state), action.current):
             skipped[action.entity_id] = "changed_since_preview"
         else:
             keep.append(action)

@@ -325,3 +325,126 @@ async def test_restore_websocket_writes_only_previewed(hass: HomeAssistant, hass
     assert msg["result"]["done"][0]["entity_id"] == "number.hc1_designtemp"
     assert calls[-1].data == {"entity_id": "number.hc1_designtemp", "value": 55.0}
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+VIRTUAL = {
+    "virtual_rooms": ["sensor.room_1", "sensor.room_2", "sensor.room_3"],
+    "virtual_write": True,
+    "virtual_accept_risk": True,
+    "virtual_target": "number.remote_temp",
+    "virtual_stop_value": -1,
+}
+
+
+async def test_virtual_fresh_outlier_does_not_revive_stale_rooms(
+    hass: HomeAssistant, freezer
+) -> None:
+    """Freshness counts per sensor: a fresh but dropped value keeps nothing alive."""
+    from datetime import timedelta
+
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    _states(hass)
+    hass.states.async_set("sensor.room_3", "20.0", TEMP)
+    hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
+    calls = async_mock_service(hass, "number", "set_value")
+    options = {**CONFIG, **VIRTUAL}
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = entry.runtime_data.virtual
+    assert manager.value == 20.5
+
+    freezer.tick(timedelta(hours=3))
+    hass.states.async_set("sensor.room_3", "30.0", TEMP)  # fresh, but implausible
+    await hass.async_block_till_done()
+    assert manager.value is None
+    await manager.async_set_write(True)
+    assert not [c for c in calls if c.data["value"] not in (-1,)]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_remove_with_automatic_on_reports_stop_value(hass: HomeAssistant, tmp_path) -> None:
+    """Direct deletion with automatic mode on: stop value written and reported."""
+    from unittest.mock import patch
+
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    _states(hass)
+    hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
+    calls = async_mock_service(hass, "number", "set_value")
+    options = {**CONFIG, **VIRTUAL, "virtual_rooms": ["sensor.room_1", "sensor.room_2"]}
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    await entry.runtime_data.virtual.async_set_write(True)
+    assert calls[-1].data["value"] == 20.75
+
+    with (
+        patch.object(hass.config, "path", lambda *p: str(tmp_path.joinpath(*p))),
+        patch(
+            "custom_components.heat_curve_advisor.persistent_notification.async_create"
+        ) as notify,
+    ):
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    assert calls[-1].data["value"] == -1
+    message = notify.call_args[0][1]
+    assert "-1" in message and "number.remote_temp" in message
+    assert "Nothing was changed" not in message
+
+
+async def test_remove_keeps_store_when_export_fails(hass: HomeAssistant, tmp_path) -> None:
+    """If the backup file cannot be written, the internal copy is kept."""
+    from unittest.mock import patch
+
+    from homeassistant.helpers.storage import Store
+
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    missing = tmp_path / "missing_dir"
+    with patch.object(hass.config, "path", lambda *p: str(missing.joinpath(*p))):
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    data = await Store(hass, 1, f"{DOMAIN}.{entry.entry_id}").async_load()
+    assert data and data.get("baseline")
+
+
+async def test_restore_apply_rejects_changed_target(hass: HomeAssistant, hass_ws_client) -> None:
+    """A renewed original value after the preview is not written."""
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    _states(hass)
+    calls = async_mock_service(hass, "number", "set_value")
+    client = await hass_ws_client(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("number.hc1_designtemp", "58", {"min": 30, "max": 90, "step": 1})
+
+    await client.send_json(
+        {"id": 1, "type": "heat_curve_advisor/restore_preview", "entry_id": entry.entry_id}
+    )
+    actions = (await client.receive_json())["result"]["actions"]
+    entry.runtime_data.baseline["entities"]["number.hc1_designtemp"]["state"] = "50"
+
+    await client.send_json(
+        {
+            "id": 2,
+            "type": "heat_curve_advisor/restore_apply",
+            "entry_id": entry.entry_id,
+            "actions": actions,
+        }
+    )
+    result = (await client.receive_json())["result"]
+    assert result["done"] == []
+    assert result["skipped"]["number.hc1_designtemp"] == "changed_since_preview"
+    assert not calls
+    assert await hass.config_entries.async_unload(entry.entry_id)

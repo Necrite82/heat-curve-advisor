@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+from typing import Any
 
 from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -27,6 +28,8 @@ from .panel import async_remove_panel_if_unused, async_setup_panel
 from .virtual import VirtualRoomManager
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
+# What the virtual room sensor did at the last unload (per entry).
+SHUTDOWN_KEY = f"{DOMAIN}_shutdown"
 _LOGGER = logging.getLogger(__name__)
 
 PARAM_NAMES = {
@@ -81,7 +84,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
         )
         coordinator.virtual = manager
         manager.async_start()
-        entry.async_on_unload(manager.async_stop)
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
@@ -98,23 +100,34 @@ async def async_unload_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) -
     """Unload a config entry."""
     unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unloaded:
+        manager = getattr(entry.runtime_data, "virtual", None)
+        if manager is not None:
+            # Awaited, so a removal right after this knows what was written.
+            info = await manager.async_shutdown()
+            hass.data.setdefault(SHUTDOWN_KEY, {})[entry.entry_id] = info
         # The entry still counts as loaded here; remove the panel afterwards.
         hass.loop.call_soon(async_remove_panel_if_unused, hass)
     return unloaded
 
 
 async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Safety net on deletion: never write to the heating, keep the original settings.
+    """Safety net on deletion: keep the original settings, report truthfully.
 
-    The original settings are saved as a JSON file in the configuration folder
-    and listed in a notification, then the integration's own storage is removed.
+    Deleting writes nothing new. Only if automatic mode was still on, Home
+    Assistant's unload before the deletion has written the configured stop
+    value once (as on every stop); the notification says so. The original
+    settings are saved as a JSON file in the configuration folder; the
+    integration's own storage is only removed once that file exists.
     """
+    shutdown = hass.data.get(SHUTDOWN_KEY, {}).pop(entry.entry_id, None) or {}
     store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
     data = await store.async_load() or {}
     baseline = data.get("baseline")
+    name: str | None = None
     if baseline:
-        stamp = dt_util.now().strftime("%Y-%m-%d_%H%M")
-        name = f"heat_curve_advisor_backup_{stamp}.json"
+        # Entry id + seconds: two removals never share a file name.
+        stamp = dt_util.now().strftime("%Y-%m-%d_%H%M%S")
+        name = f"heat_curve_advisor_backup_{stamp}_{entry.entry_id[:8]}.json"
         path = hass.config.path(name)
         content = json.dumps(
             {"title": entry.title, "saved": baseline.get("ts"), **baseline},
@@ -123,7 +136,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         )
 
         def _write() -> None:
-            with open(path, "w", encoding="utf-8") as file:
+            with open(path, "x", encoding="utf-8") as file:
                 file.write(content)
 
         try:
@@ -131,40 +144,87 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         except OSError as err:
             _LOGGER.warning("Could not save the original settings to %s: %s", path, err)
             name = None
-        de = hass.config.language == "de"
-        names = PARAM_NAMES["de" if de else "en"]
-        curve = [
-            f"- {names.get(k, k)}: {v}" for k, v in sorted(baseline.get("curve_params", {}).items())
-        ]
-        count = len(baseline.get("entities", {}))
-        if de:
-            head = (
-                f"Der Heizkurven-Assistent „{entry.title}“ wurde entfernt. "
-                "An deiner Heizung wurde dabei nichts geändert."
-            )
-            intro = "Deine Heizkurve vor der Installation:"
-            tail = (
-                f"Alle {count} gesicherten Einstellungen stehen in der Datei `{name}` "
-                "im Konfigurationsordner. Bei Bedarf am Regler zurückstellen."
-                if name
-                else "Die Datei mit allen Einstellungen konnte nicht gespeichert werden."
-            )
-            title = "Heizkurven-Assistent entfernt"
-        else:
-            head = (
-                f'Heat Curve Advisor "{entry.title}" was removed. '
-                "Nothing was changed on your heating."
-            )
-            intro = "Your heating curve before installation:"
-            tail = (
-                f"All {count} saved settings are in the file `{name}` in the configuration "
-                "folder. Set them back on your controller if needed."
-                if name
-                else "The file with all settings could not be saved."
-            )
-            title = "Heat Curve Advisor removed"
-        message = chr(10).join([head, "", intro, *(curve or ["-"]), "", tail])
+    if baseline or shutdown.get("active"):
+        message, title = _removal_message(hass, entry, baseline, name, shutdown)
         persistent_notification.async_create(
             hass, message, title=title, notification_id=f"{DOMAIN}_removed_{entry.entry_id}"
         )
+    if baseline and name is None:
+        # Export failed: keep the internal copy (it is also in every HA backup).
+        return
     await store.async_remove()
+
+
+def _removal_message(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    baseline: dict[str, Any] | None,
+    name: str | None,
+    shutdown: dict[str, Any],
+) -> tuple[str, str]:
+    """Text of the removal notification (German or English)."""
+    de = hass.config.language == "de"
+    names = PARAM_NAMES["de" if de else "en"]
+    curve = [
+        f"- {names.get(k, k)}: {v}"
+        for k, v in sorted((baseline or {}).get("curve_params", {}).items())
+    ]
+    count = len((baseline or {}).get("entities", {}))
+    target = shutdown.get("target")
+    if not shutdown.get("active"):
+        changed = (
+            "An deiner Heizung wurde dabei nichts geändert."
+            if de
+            else "Nothing was changed on your heating."
+        )
+    elif shutdown.get("stop_written") is not None:
+        changed = (
+            f"Die Automatik war noch eingeschaltet. Deshalb wurde beim Entfernen einmalig "
+            f"der eingestellte Wert beim Stoppen ({shutdown['stop_written']}) in `{target}` "
+            "geschrieben. Sonst wurde nichts geändert."
+            if de
+            else "Automatic mode was still on, so the configured stop value "
+            f"({shutdown['stop_written']}) was written once to `{target}`. "
+            "Nothing else was changed."
+        )
+    else:
+        changed = (
+            f"Die Automatik war noch eingeschaltet. `{target}` behält den zuletzt "
+            f"geschriebenen Wert ({shutdown.get('last_written')}) – bitte am Regler prüfen. "
+            "Sonst wurde nichts geändert."
+            if de
+            else f"Automatic mode was still on. `{target}` keeps the last written value "
+            f"({shutdown.get('last_written')}) – please check your controller. "
+            "Nothing else was changed."
+        )
+    if de:
+        head = f"Der Heizkurven-Assistent „{entry.title}“ wurde entfernt. {changed}"
+        intro = "Deine Heizkurve vor der Installation:"
+        if name:
+            tail = (
+                f"Alle {count} gesicherten Einstellungen stehen in der Datei `{name}` "
+                "im Konfigurationsordner. Bei Bedarf am Regler zurückstellen."
+            )
+        else:
+            tail = (
+                "Die Datei mit allen Einstellungen konnte nicht gespeichert werden. "
+                "Die interne Sicherung bleibt erhalten und ist in jeder HA-Sicherung enthalten."
+            )
+        title = "Heizkurven-Assistent entfernt"
+    else:
+        head = f'Heat Curve Advisor "{entry.title}" was removed. {changed}'
+        intro = "Your heating curve before installation:"
+        if name:
+            tail = (
+                f"All {count} saved settings are in the file `{name}` in the configuration "
+                "folder. Set them back on your controller if needed."
+            )
+        else:
+            tail = (
+                "The file with all settings could not be saved. The internal copy is kept "
+                "and is part of every Home Assistant backup."
+            )
+        title = "Heat Curve Advisor removed"
+    if not baseline:
+        return head, title
+    return chr(10).join([head, "", intro, *(curve or ["-"]), "", tail]), title

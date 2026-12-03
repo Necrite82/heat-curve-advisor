@@ -2,8 +2,9 @@
 
 Safety rules for writing (opt-in only):
 - values are clamped to 15-26 °C,
-- room sensors count as alive by their last report (also an unchanged value),
-  writing stops when no plausible room reported for VIRTUAL_STALE_AFTER,
+- each room sensor counts only while its last report (also an unchanged
+  value) is younger than VIRTUAL_STALE_AFTER; this is checked per sensor
+  before the median, so too few fresh rooms give no value and writing stops,
 - a failed write raises a repair issue instead of failing silently,
 - when writing stops (switch off, stale data, unload) an optional "stop value"
   is written once, e.g. to switch the controller's remote sensor off, so the
@@ -15,6 +16,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import datetime
 import logging
+from typing import Any
 
 from homeassistant.const import ATTR_ENTITY_ID, ATTR_UNIT_OF_MEASUREMENT, UnitOfTemperature
 from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
@@ -66,20 +68,35 @@ class VirtualRoomManager:
     def async_start(self) -> None:
         """Start tracking room sensors and the write timer."""
         self._unsubs.append(async_track_state_change_event(self.hass, self.rooms, self._on_change))
-        if self.target:
-            self._unsubs.append(
-                async_track_time_interval(self.hass, self._async_write, VIRTUAL_WRITE_INTERVAL)
-            )
+        # The timer also lets rooms age out when they stop reporting.
+        self._unsubs.append(
+            async_track_time_interval(self.hass, self._async_tick, VIRTUAL_WRITE_INTERVAL)
+        )
         self._recompute()
 
-    @callback
-    def async_stop(self) -> None:
-        """Stop all listeners; write the stop value if writing was active."""
+    async def _async_tick(self, _now: datetime | None = None) -> None:
+        self._recompute()
+        await self._async_write()
+
+    async def async_shutdown(self) -> dict[str, Any]:
+        """Stop listening; if writing was active, write the stop value (awaited).
+
+        Returns what happened, so removal can report it truthfully.
+        """
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
-        if self.write_enabled and self.target:
-            self.hass.async_create_task(self._async_write_stop())
+        result: dict[str, Any] = {
+            "active": bool(self.write_enabled and self.target),
+            "target": self.target,
+            "last_written": self.last_written,
+            "stop_written": None,
+        }
+        if result["active"]:
+            if await self._async_write_stop():
+                result["stop_written"] = self.stop_value
+            self.write_enabled = False
+        return result
 
     @callback
     def _on_change(self, event: Event[EventStateChangedData]) -> None:
@@ -87,11 +104,20 @@ class VirtualRoomManager:
 
     @callback
     def _recompute(self) -> None:
+        # Freshness is checked per sensor *before* the median: a stale room
+        # must not count, and a fresh but implausible value (e.g. 30 °C next
+        # to the stove) must not keep stale rooms alive.
         values: list[float | None] = []
-        newest: datetime | None = None
+        oldest: datetime | None = None
+        now = dt_util.utcnow()
         for entity_id in self.rooms:
             state = self.hass.states.get(entity_id)
             if state is None:
+                values.append(None)
+                continue
+            # last_reported also moves when a sensor reports an unchanged value
+            reported = getattr(state, "last_reported", None) or state.last_updated
+            if now - reported > VIRTUAL_STALE_AFTER:
                 values.append(None)
                 continue
             try:
@@ -102,13 +128,12 @@ class VirtualRoomManager:
                 values.append(None)
                 continue
             values.append(value)
-            # last_reported also moves when a sensor reports an unchanged value
-            reported = getattr(state, "last_reported", None) or state.last_updated
-            if newest is None or reported > newest:
-                newest = reported
+            if oldest is None or reported < oldest:
+                oldest = reported
         value = virtual_room_temperature(values, max_valid=self.max_valid)
         self.value = value
-        self.updated = newest if value is not None else None
+        # Only fresh rooms went into the value; it is as old as the oldest of them.
+        self.updated = oldest if value is not None else None
         for cb in self._listeners:
             cb()
 
@@ -146,15 +171,17 @@ class VirtualRoomManager:
         ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         return True
 
-    async def _async_write_stop(self) -> None:
-        """Write the configured stop value once (if any)."""
+    async def _async_write_stop(self) -> bool:
+        """Write the configured stop value once (if any); True if written now."""
         if self._stopped or not self.target or self.stop_value is None:
             self._stopped = True
-            return
+            return False
         if await self._async_call(self.stop_value):
             self._stopped = True
             self.last_written = None
             _LOGGER.info("Wrote stop value %s to %s", self.stop_value, self.target)
+            return True
+        return False
 
     async def _async_write(self, _now: datetime | None = None) -> None:
         """Write the value to the heating controller – only if enabled."""
