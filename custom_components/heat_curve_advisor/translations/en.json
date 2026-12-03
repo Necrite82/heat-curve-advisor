@@ -95,9 +95,10 @@
           "rooms": "Rooms",
           "advanced": "Analysis",
           "virtual": "Virtual room sensor",
-          "finish": "Save",
           "baseline": "Original settings (backup)",
-          "restore": "Restore original settings"
+          "restore": "Restore original settings",
+          "undo_restore": "Undo last restore",
+          "finish": "Save"
         }
       },
       "general": {
@@ -177,7 +178,11 @@
           "lookback_days": "Days of history to analyse",
           "night_start": "Night starts at (hour)",
           "night_end": "Night ends at (hour)",
-          "max_valid_room": "Ignore room values above"
+          "max_valid_room": "Ignore room values above",
+          "data_from": "Use data from (optional)"
+        },
+        "data_description": {
+          "data_from": "Older data is not used for curve and rooms, e.g. data from before a night set-back was switched off or before a curve change."
         }
       },
       "virtual": {
@@ -208,6 +213,13 @@
       "restore_result": {
         "title": "Restore finished",
         "description": "Written:\n{done}\n\nNot written:\n{problems}\n\nAn observation period has started."
+      },
+      "undo_restore": {
+        "title": "Undo last restore",
+        "description": "⚠️ This writes the values from right before the last restore ({ts} UTC) back to your heating controller. At your own risk and without warranty.\n\nWill be changed:\n{changes}\n\nNot possible:\n{skipped}",
+        "data": {
+          "confirm": "Yes, write these values to my heating controller"
+        }
       }
     },
     "error": {

@@ -25,6 +25,7 @@ from .const import (
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
+    CONF_DATA_FROM,
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
@@ -402,6 +403,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self._suggested_rooms = []
         self._room_queue = []
         self._restore_result: tuple[str, str] = ("-", "-")
+        self._restore_plan: list[Any] = []
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Main menu."""
@@ -411,7 +413,11 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         menu = ["general", "circuit"]
         if self._data.get(CONF_CURVE_MODEL, "none") != "none":
             menu.append("curve")
-        menu += ["energy", "rooms", "advanced", "virtual", "baseline", "restore", "finish"]
+        menu += ["energy", "rooms", "advanced", "virtual", "baseline", "restore"]
+        coordinator = self._coordinator()
+        if coordinator is not None and coordinator.pre_restore:
+            menu.append("undo_restore")
+        menu.append("finish")
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_general(
@@ -504,10 +510,12 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
     ) -> ConfigFlowResult:
         """Analysis window and filters."""
         if user_input is not None:
-            self._data.update(user_input)
+            self._data.update({k: v for k, v in user_input.items() if k != CONF_DATA_FROM})
+            self._clean(user_input, [CONF_DATA_FROM])
             return await self.async_step_init()
         schema = vol.Schema(
             {
+                _opt(CONF_DATA_FROM, self._data.get(CONF_DATA_FROM)): selector.DateTimeSelector(),
                 vol.Required(
                     CONF_LOOKBACK_DAYS,
                     default=self._data.get(CONF_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS),
@@ -597,30 +605,44 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
     async def async_step_restore(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Write the baseline back - only after explicit confirmation."""
+        """Write the original settings back - only after explicit confirmation."""
+        return await self._restore_step("restore", "baseline", user_input)
+
+    async def async_step_undo_restore(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Undo the last restore - only after explicit confirmation."""
+        return await self._restore_step("undo_restore", "pre_restore", user_input)
+
+    async def _restore_step(
+        self, step_id: str, source: str, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        """Preview, then write exactly the previewed values after confirmation."""
         coordinator = self._coordinator()
-        if coordinator is None or not coordinator.baseline:
+        saved = None if coordinator is None else getattr(coordinator, source)
+        if not saved:
             return self.async_abort(reason="no_baseline")
         errors: dict[str, str] = {}
         if user_input is not None:
             if not user_input.get("confirm"):
                 errors["confirm"] = "confirm_required"
             else:
-                done, skipped, failed = await coordinator.async_restore()
+                done, skipped, failed = await coordinator.async_restore(self._restore_plan)
                 self._restore_result = (
                     "\n".join(f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in done) or "-",
                     "\n".join(f"- {k}: {v}" for k, v in {**skipped, **failed}.items()) or "-",
                 )
                 return await self.async_step_restore_result()
-        actions, skipped = coordinator.plan_restore()
+        actions, skipped = coordinator.plan_restore(source)
+        self._restore_plan = actions
         return self.async_show_form(
-            step_id="restore",
+            step_id=step_id,
             data_schema=vol.Schema(
                 {vol.Required("confirm", default=False): selector.BooleanSelector()}
             ),
             errors=errors,
             description_placeholders={
-                "ts": coordinator.baseline.get("ts", "-"),
+                "ts": saved.get("ts", "-"),
                 "changes": "\n".join(
                     f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in actions
                 )

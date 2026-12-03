@@ -12,6 +12,31 @@ from typing import Any
 # Only settings that can be set back safely and unambiguously.
 RESTORABLE_DOMAINS = ("number", "input_number", "select", "input_select")
 UNUSABLE_STATES = ("unavailable", "unknown", "", None)
+TEMP_UNITS = ("°C", "°F", "K")
+
+
+def convert_temperature(value: float, from_unit: str, to_unit: str) -> float:
+    """Convert between °C, °F and K."""
+    celsius = {"°C": value, "°F": (value - 32) * 5 / 9, "K": value - 273.15}[from_unit]
+    return {"°C": celsius, "°F": celsius * 9 / 5 + 32, "K": celsius + 273.15}[to_unit]
+
+
+def _target_value(item: dict, attrs: dict) -> tuple[float | None, str | None]:
+    """Saved numeric value expressed in the entity's current unit.
+
+    Returns (value, None) or (None, reason) if it cannot be done safely.
+    """
+    try:
+        value = float(item["state"])
+    except (TypeError, ValueError):
+        return None, "invalid"
+    saved_unit = item.get("unit_of_measurement")
+    current_unit = attrs.get("unit_of_measurement")
+    if saved_unit == current_unit:
+        return value, None
+    if saved_unit in TEMP_UNITS and current_unit in TEMP_UNITS:
+        return round(convert_temperature(value, saved_unit, current_unit), 2), None
+    return None, "unit_changed"
 
 
 @dataclass(frozen=True)
@@ -73,22 +98,25 @@ def plan_restore(
         if state in UNUSABLE_STATES:
             skipped[entity_id] = "unavailable"
             continue
-        if _same(str(state), target):
-            continue
         if domain in ("number", "input_number"):
-            try:
-                value = float(target)
-            except ValueError:
-                skipped[entity_id] = "invalid"
+            value, reason = _target_value(item, attrs)
+            if value is None:
+                skipped[entity_id] = reason or "invalid"
+                continue
+            if _same(str(state), str(value)):
                 continue
             low, high = attrs.get("min"), attrs.get("max")
             if (low is not None and value < low) or (high is not None and value > high):
                 skipped[entity_id] = "out_of_range"
                 continue
             actions.append(
-                RestoreAction(entity_id, domain, "set_value", {"value": value}, str(state), target)
+                RestoreAction(
+                    entity_id, domain, "set_value", {"value": value}, str(state), str(value)
+                )
             )
         else:
+            if _same(str(state), target):
+                continue
             if target not in attrs.get("options", []):
                 skipped[entity_id] = "option_missing"
                 continue
@@ -98,3 +126,19 @@ def plan_restore(
                 )
             )
     return actions, skipped
+
+
+def still_as_previewed(
+    actions: list[RestoreAction],
+    current: dict[str, tuple[str | None, dict[str, Any]]],
+) -> tuple[list[RestoreAction], dict[str, str]]:
+    """Keep only actions whose entity still has the value shown in the preview."""
+    keep: list[RestoreAction] = []
+    skipped: dict[str, str] = {}
+    for action in actions:
+        state = current.get(action.entity_id, (None, {}))[0]
+        if state is None or not _same(str(state), action.current):
+            skipped[action.entity_id] = "changed_since_preview"
+        else:
+            keep.append(action)
+    return keep, skipped

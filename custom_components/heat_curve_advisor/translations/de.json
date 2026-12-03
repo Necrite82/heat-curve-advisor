@@ -95,9 +95,10 @@
           "rooms": "Räume",
           "advanced": "Auswertung",
           "virtual": "Virtueller Raumfühler",
-          "finish": "Speichern",
           "baseline": "Ausgangswerte (Sicherung)",
-          "restore": "Ausgangswerte wiederherstellen"
+          "restore": "Ausgangswerte wiederherstellen",
+          "undo_restore": "Letzte Wiederherstellung rückgängig",
+          "finish": "Speichern"
         }
       },
       "general": {
@@ -177,7 +178,11 @@
           "lookback_days": "Ausgewertete Tage",
           "night_start": "Nacht beginnt um (Stunde)",
           "night_end": "Nacht endet um (Stunde)",
-          "max_valid_room": "Raumwerte ignorieren über"
+          "max_valid_room": "Raumwerte ignorieren über",
+          "data_from": "Daten verwenden ab (optional)"
+        },
+        "data_description": {
+          "data_from": "Ältere Daten werden für Kurve und Räume nicht verwendet, z. B. Daten von vor dem Abschalten einer Nachtabsenkung oder vor einer Kurvenänderung."
         }
       },
       "virtual": {
@@ -208,6 +213,13 @@
       "restore_result": {
         "title": "Wiederherstellung abgeschlossen",
         "description": "Geschrieben:\n{done}\n\nNicht geschrieben:\n{problems}\n\nEine Beobachtungsphase wurde gestartet."
+      },
+      "undo_restore": {
+        "title": "Letzte Wiederherstellung rückgängig",
+        "description": "⚠️ Damit werden die Werte von direkt vor der letzten Wiederherstellung ({ts} UTC) in deine Heizungsregelung zurückgeschrieben. Auf eigenes Risiko und ohne Gewähr.\n\nWird geändert:\n{changes}\n\nNicht möglich:\n{skipped}",
+        "data": {
+          "confirm": "Ja, diese Werte in meine Heizungsregelung schreiben"
+        }
       }
     },
     "error": {

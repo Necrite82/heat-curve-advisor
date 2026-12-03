@@ -37,6 +37,7 @@ Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzei
 ### Was Version 0.1 kann
 
 - Sensoren: Gebäude-Wärmeverlust, Heizgrenze, Heizlast bei −10/−15/−20 °C, gemessene Kurvensteigung und Vorlauf bei 0 °C, Außentemperatur bei Erreichen des max. Vorlaufs, Engpassraum, Empfehlung (mit Parametern alt/neu, Begründung und Kostenwirkung), Datenstunden
+- Kurvenänderungen werden automatisch erkannt; kurzzeitige Anhebungen durch Automationen (z. B. PV-Überschuss) werden erkannt und nicht ausgewertet. Optionales Startdatum für verwertbare Daten.
 - Buttons: „Ich habe die Heizkurve geändert“ (startet Beobachtungsphase), „Jetzt neu berechnen“
 - Optional virtueller Raumfühler; Schreiben in die Regelung nur nach ausdrücklichem Einschalten mit Risiko-Bestätigung, plus Schalter zum sofortigen Stoppen
 - Ausgangswerte der Regelung werden einmal nach der Installation gesichert (nie automatisch überschrieben); Wiederherstellen im Optionsmenü nach Vorschau und ausdrücklicher Bestätigung

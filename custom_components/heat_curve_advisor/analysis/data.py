@@ -65,9 +65,14 @@ class DayRecord:
     elec_dhw: float | None
 
 
-def _sum(values: list[float | None]) -> float | None:
+def _sum(values: list[float | None], min_count: int) -> float | None:
+    """Daily energy sum, or None if too many hours are missing.
+
+    Summing a day with gaps would make it look like a day with little heat
+    demand and distort the building model.
+    """
     vals = [v for v in values if v is not None]
-    return sum(vals) if vals else None
+    return sum(vals) if len(vals) >= min_count else None
 
 
 def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayRecord]:
@@ -85,10 +90,10 @@ def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayReco
                 day=day,
                 t_out=sum(temps) / len(temps),
                 hours=len(temps),
-                heat_heating=_sum([r.heat_heating for r in recs]),
-                elec_heating=_sum([r.elec_heating for r in recs]),
-                heat_dhw=_sum([r.heat_dhw for r in recs]),
-                elec_dhw=_sum([r.elec_dhw for r in recs]),
+                heat_heating=_sum([r.heat_heating for r in recs], min_hours),
+                elec_heating=_sum([r.elec_heating for r in recs], min_hours),
+                heat_dhw=_sum([r.heat_dhw for r in recs], min_hours),
+                elec_dhw=_sum([r.elec_dhw for r in recs], min_hours),
             )
         )
     return days

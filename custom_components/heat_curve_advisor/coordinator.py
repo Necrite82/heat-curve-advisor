@@ -13,7 +13,7 @@ from homeassistant.components.recorder.statistics import (
     statistics_during_period,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, UnitOfTemperature
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.storage import Store
@@ -21,15 +21,23 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
-from .analysis.baseline import RestoreAction, capture, merge_missing, plan_restore
+from .analysis.baseline import (
+    RestoreAction,
+    capture,
+    merge_missing,
+    plan_restore,
+    still_as_previewed,
+)
 from .analysis.curves import build_model
 from .analysis.data import HourRecord
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
+from .analysis.overrides import analyse_param_history
 from .analysis.rooms import RoomConfig
 from .const import (
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
+    CONF_DATA_FROM,
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
@@ -129,8 +137,26 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
 
     @property
     def conf(self) -> dict[str, Any]:
-        """Effective configuration (options override data)."""
-        return {**self.config_entry.data, **self.config_entry.options}
+        """Effective configuration.
+
+        The options flow always saves the complete configuration, so once
+        options exist they replace the setup data entirely (a field removed
+        in the options must not come back from the setup data).
+        """
+        return dict(self.config_entry.options or self.config_entry.data)
+
+    @property
+    def data_from(self) -> datetime | None:
+        """User-defined start of usable data (e.g. after an old set-back)."""
+        value = self.conf.get(CONF_DATA_FROM)
+        if not value:
+            return None
+        parsed = dt_util.parse_datetime(str(value))
+        if parsed is None:
+            return None
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=dt_util.get_default_time_zone())
+        return dt_util.as_utc(parsed)
 
     @property
     def last_change(self) -> datetime | None:
@@ -207,17 +233,29 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             self.baseline["curve_params"] = params
             await self._async_save()
 
-    def plan_restore(self) -> tuple[list[RestoreAction], dict[str, str]]:
-        """What a restore would change (nothing is written here)."""
-        entities = (self.baseline or {}).get("entities", {})
+    def plan_restore(self, source: str = "baseline") -> tuple[list[RestoreAction], dict[str, str]]:
+        """What a restore would change (nothing is written here).
+
+        source "baseline": back to the original settings;
+        source "pre_restore": undo the last restore.
+        """
+        saved = self.baseline if source == "baseline" else self.pre_restore
+        entities = (saved or {}).get("entities", {})
         return plan_restore(entities, self._states(set(entities)))
 
-    async def async_restore(self) -> tuple[list[RestoreAction], dict[str, str], dict[str, str]]:
-        """Write the baseline back. Only called after explicit user confirmation."""
-        actions, skipped = self.plan_restore()
+    async def async_restore(
+        self, actions: list[RestoreAction]
+    ) -> tuple[list[RestoreAction], dict[str, str], dict[str, str]]:
+        """Write exactly the previewed actions. Only after explicit confirmation.
+
+        An entity whose value changed since the preview is skipped.
+        """
+        ids = {a.entity_id for a in actions}
+        actions, skipped = still_as_previewed(actions, self._states(ids))
+        # Save the values right before writing, so the restore can be undone.
         self.pre_restore = {
             "ts": dt_util.utcnow().isoformat(),
-            "entities": capture(self._states(set((self.baseline or {}).get("entities", {})))),
+            "entities": capture(self._states(ids)),
         }
         await self._async_save()
         done: list[RestoreAction] = []
@@ -246,27 +284,80 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         await self.async_request_refresh()
 
     def _read_params(self) -> dict[str, float]:
-        """Current curve parameters: entity value if configured, else config."""
+        """Current curve parameters.
+
+        Entity value if configured; while an entity is unavailable (e.g. MQTT
+        restart) the last known value is kept, never the setup value.
+        """
         conf = self.conf
         params = dict(conf.get(CONF_CURVE_PARAMS, {}))
+        known = self._last_params or {}
         for key, entity_id in conf.get(CONF_CURVE_ENTITIES, {}).items():
             state = self.hass.states.get(entity_id)
             try:
                 params[key] = float(state.state)  # type: ignore[union-attr]
             except (AttributeError, TypeError, ValueError):
-                continue
+                if key in known:
+                    params[key] = known[key]
         return params
 
-    async def _detect_param_change(self) -> None:
+    def _add_change(self, ts: datetime, source: str) -> bool:
+        """Log a lasting curve change unless one is already logged near ts."""
+        for change in self.changes:
+            logged = dt_util.parse_datetime(change["ts"])
+            if logged is not None and abs((logged - ts).total_seconds()) < 3600:
+                return False
+        self.changes.append({"ts": ts.isoformat(), "source": source, "params": self.current_params})
+        self.changes.sort(key=lambda c: c["ts"])
+        return True
+
+    async def _detect_param_change(self, start: datetime, end: datetime) -> set[float]:
+        """Detect lasting curve changes; return hours with temporary overrides.
+
+        Entity parameters are judged from their history: a new value counts
+        as a change only after it lasted 12 h, shorter deviations (e.g. an
+        automation using PV surplus) are excluded from the analysis instead.
+        Parameters typed into the setup change only via the options.
+        """
         params = self._read_params()
         self.current_params = params
-        if self._last_params is not None and params != self._last_params:
-            self.changes.append(
-                {"ts": dt_util.utcnow().isoformat(), "source": "entity", "params": params}
+        dirty = False
+        entity_ids = list(self.conf.get(CONF_CURVE_ENTITIES, {}).values())
+        temporary: set[float] = set()
+        if entity_ids:
+            hist = await get_instance(self.hass).async_add_executor_job(
+                lambda: history.get_significant_states(
+                    self.hass,
+                    start,
+                    end,
+                    entity_ids,
+                    significant_changes_only=False,
+                    no_attributes=True,
+                )
             )
+            for states in hist.values():
+                series = []
+                for st in states:
+                    if st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                        continue
+                    try:
+                        series.append((st.last_changed, float(st.state)))
+                    except ValueError:
+                        continue
+                changes, temp = analyse_param_history(series, start, end)
+                temporary |= temp
+                for ts in changes:
+                    dirty |= self._add_change(ts, "entity")
+        fixed_keys = set(params) - set(self.conf.get(CONF_CURVE_ENTITIES, {}))
+        old = self._last_params or {}
+        if self._last_params is not None and any(old.get(k) != params.get(k) for k in fixed_keys):
+            dirty |= self._add_change(dt_util.utcnow(), "options")
         if params != self._last_params:
             self._last_params = params
+            dirty = True
+        if dirty:
             await self._async_save()
+        return temporary
 
     def _check_statistics(self, ids: set[str], available: set[str]) -> None:
         """Repair issue for every configured sensor without statistics."""
@@ -287,11 +378,10 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
 
     async def _async_update_data(self) -> AnalysisResult:
         conf = self.conf
-        await self._detect_param_change()
-        await self.async_update_baseline()
-
         end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
         start = end - timedelta(days=int(conf.get(CONF_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS)))
+        temporary = await self._detect_param_change(start, dt_util.utcnow())
+        await self.async_update_baseline()
         rooms_conf: dict[str, dict[str, Any]] = conf.get(CONF_ROOMS, {})
         temp_ids = {conf[k]: f for k, f in TEMP_FIELDS.items() if conf.get(k)}
         energy_ids = {conf[k]: f for k, f in ENERGY_FIELDS.items() if conf.get(k)}
@@ -328,6 +418,9 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 flags[entity_id] = on_fractions(states, start, end)
 
         hours = self._build_hours(stats, temp_ids, energy_ids, rooms_conf, flags)
+        for rec in hours:
+            if rec.start.timestamp() in temporary:
+                rec.flags["temporary_override"] = 1.0
         model = build_model(conf.get(CONF_CURVE_MODEL), self.current_params)
         cfg = AnalysisConfig(
             rooms=[
@@ -348,7 +441,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             max_valid_room=float(conf.get(CONF_MAX_VALID_ROOM, 24.0)),
         )
         return await self.hass.async_add_executor_job(
-            run_analysis, hours, cfg, dt_util.utcnow(), self.last_change
+            run_analysis, hours, cfg, dt_util.utcnow(), self.last_change, self.data_from
         )
 
     def _build_hours(

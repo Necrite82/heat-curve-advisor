@@ -123,3 +123,50 @@ async def test_setup_without_statistics(hass: HomeAssistant) -> None:
     assert hass.states.get("sensor.house_original_settings_saved") is not None
 
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_unavailable_entity_is_no_change(hass: HomeAssistant) -> None:
+    """MQTT restart: unavailable curve entity keeps its last value (review finding)."""
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    hass.states.async_set("number.hc1_designtemp", "unavailable", {})
+    await coordinator.async_refresh()
+    assert coordinator.current_params["design"] == 55.0
+    hass.states.async_set("number.hc1_designtemp", "55", {"min": 30, "max": 90, "step": 1})
+    await coordinator.async_refresh()
+    assert coordinator.changes == []
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_options_remove_optional_sensor(hass: HomeAssistant) -> None:
+    """A sensor removed in the options must not come back (review finding)."""
+    _states(hass)
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="House",
+        data={**CONFIG, "heat_heating": "sensor.boiler_nrgsuppheating"},
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "energy"}
+    )
+    assert result["step_id"] == "energy"
+    result = await hass.config_entries.options.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.MENU
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "finish"}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert "heat_heating" not in entry.runtime_data.conf
+    assert entry.runtime_data.conf["flow_target"] == CONFIG["flow_target"]
+    assert await hass.config_entries.async_unload(entry.entry_id)

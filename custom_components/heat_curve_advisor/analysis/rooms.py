@@ -29,6 +29,8 @@ class RoomResult:
     slope: float | None  # K room per K outdoor; None if range too small
     intercept: float | None
     quality: str
+    x_min: float = 0.0  # outdoor range covered by the data
+    x_max: float = 0.0
 
     def predict(self, t_out: float) -> float:
         """Expected night temperature at an outdoor temperature."""
@@ -89,6 +91,8 @@ def analyse_rooms(
                 slope=fit.slope if fit else None,
                 intercept=fit.intercept if fit else None,
                 quality=quality,
+                x_min=min(xs),
+                x_max=max(xs),
             )
         )
     return results

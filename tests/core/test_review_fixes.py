@@ -1,0 +1,118 @@
+"""Tests for the findings of the first code review."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+
+from analysis.building import analyse_building
+from analysis.curves import BuderusCurve
+from analysis.data import aggregate_days
+from analysis.engine import AnalysisConfig, run_analysis
+from analysis.overrides import analyse_param_history
+from analysis.recommendation import recommend
+from analysis.rooms import RoomConfig, analyse_rooms
+
+from .synthetic import START, make_hours
+
+ROOMS = [RoomConfig(r, r, target=21.0) for r in ("a", "b", "c")]
+H = timedelta(hours=1)
+
+
+# --- temporary overrides (e.g. PV surplus heating) ------------------------
+
+
+def test_short_override_is_not_a_change_and_is_excluded():
+    t0 = START
+    series = [
+        (t0, 1.0),
+        (t0 + 30 * H, 3.0),  # automation raises the offset ...
+        (t0 + 34 * H, 1.0),  # ... and resets it 4 h later
+        (t0 + 60 * H, None),  # unavailable (MQTT restart) is ignored
+        (t0 + 61 * H, 1.0),
+    ]
+    changes, temporary = analyse_param_history(series, t0, t0 + 100 * H)
+    assert changes == []
+    assert temporary == {(t0 + i * H).timestamp() for i in range(30, 34)}
+
+
+def test_lasting_change_is_detected_at_its_start():
+    t0 = START
+    series = [(t0, 1.0), (t0 + 50 * H, 2.0)]
+    changes, temporary = analyse_param_history(series, t0, t0 + 100 * H)
+    assert changes == [t0 + 50 * H]
+    assert temporary == set()
+
+
+def test_new_value_not_yet_lasting_is_kept_out():
+    t0 = START
+    series = [(t0, 1.0), (t0 + 95 * H, 2.0)]
+    changes, temporary = analyse_param_history(series, t0, t0 + 100 * H)
+    assert changes == []
+    assert len(temporary) == 5
+
+
+# --- no recommendation on old data after a change -------------------------
+
+
+def test_no_recommendation_until_enough_data_after_change():
+    hours = make_hours(days=40, room_a=lambda t: 20.0 + 0.15 * t)
+    for h in hours:
+        h.rooms["b"] = 20.0 + 0.15 * h.outdoor
+        h.rooms["c"] = 20.0 + 0.15 * h.outdoor
+    model = BuderusCurve({"design": 55, "footpoint": 25, "offset": 1})
+    cfg = AnalysisConfig(rooms=ROOMS, max_flow=65, model=model)
+    # Change 3 days before the end: wait time (2 d) is over, but only
+    # ~24 h of data after the settling time exist.
+    now = START + timedelta(days=40)
+    res = run_analysis(hours, cfg, now=now, last_change=now - timedelta(days=3))
+    assert res.recommendation.status == "observing"
+    assert "collecting_after_change" in res.recommendation.reasons
+    # Without the change the same data does produce a recommendation.
+    res = run_analysis(hours, cfg, now=now)
+    assert res.recommendation.status == "change"
+
+
+def test_data_from_excludes_old_data():
+    old = make_hours(days=20, curve=lambda t: 44.0 - 0.9 * t)
+    new = make_hours(days=40)[20 * 24 :]
+    cfg = AnalysisConfig(rooms=ROOMS, max_flow=65)
+    res = run_analysis(
+        old + new,
+        cfg,
+        now=START + timedelta(days=40),
+        data_from=START + timedelta(days=20),
+    )
+    assert res.curve.vl(0) == pytest.approx(48.5, abs=0.4)
+
+
+# --- missing meter hours ---------------------------------------------------
+
+
+def test_days_with_missing_energy_hours_are_not_used():
+    hours = make_hours()
+    full = analyse_building(aggregate_days(hours))
+    for h in hours:
+        if h.local_hour % 2:
+            h.heat_heating = None  # half of the meter hours missing
+    assert aggregate_days(hours)[0].heat_heating is None
+    assert analyse_building(aggregate_days(hours)) is None
+    assert full is not None
+
+
+# --- no wild extrapolation --------------------------------------------------
+
+
+def test_small_outdoor_range_gives_parallel_only():
+    hours = [h for h in make_hours(days=40) if 3.0 <= h.outdoor <= 7.5]
+    for h in hours:
+        for r in ("a", "b", "c"):
+            # strong slope inside a narrow range would extrapolate wildly
+            h.rooms[r] = 20.0 + 0.4 * (h.outdoor - 6.0)
+    rooms = analyse_rooms(hours, ROOMS)
+    rec = recommend(rooms, -0.9, None, 65)
+    assert rec.status == "change"
+    assert rec.kind == "parallel"
+    assert "outdoor_range_small" in rec.reasons
+    assert abs(rec.d_cold) < 4  # not driven by a -10 °C extrapolation

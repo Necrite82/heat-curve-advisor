@@ -16,6 +16,10 @@ SHORT_LIMIT = -0.5
 DEFAULT_COST_PER_K = 0.025
 # Days to wait after a curve change before recommending again.
 WAIT_DAYS = {"radiators": 2, "underfloor": 5, "mixed": 4, "fan_coils": 1}
+# Room behaviour is not extrapolated further than this beyond the data (K).
+MAX_EXTRAPOLATION = 5.0
+# Below this outdoor span of the data only a parallel shift can be judged.
+MIN_SPAN_FOR_SLOPE = 5.0
 
 
 @dataclass
@@ -48,8 +52,13 @@ def recommend(
     now: datetime | None = None,
     cost_per_k: float = DEFAULT_COST_PER_K,
     data_ok: bool = True,
+    collecting: bool = False,
 ) -> Recommendation:
-    """Compute a recommendation. Never changes anything itself."""
+    """Compute a recommendation. Never changes anything itself.
+
+    `collecting` means: a curve change happened and there is not yet enough
+    data after it - no new recommendation on old data.
+    """
     relevant = [
         r for r in rooms if not r.config.extra_heat and r.config.weight > 0 and r.quality != "poor"
     ]
@@ -60,36 +69,56 @@ def recommend(
         wait = timedelta(days=WAIT_DAYS.get(emitter, 3))
         if now - last_change < wait:
             return Recommendation(status="observing", reasons=["recent_change"])
+    if collecting:
+        return Recommendation(status="observing", reasons=["collecting_after_change"])
+
+    # Evaluate rooms only where data exists (plus a little extrapolation).
+    t_warm = min(T_WARM, max(r.x_max for r in relevant) + MAX_EXTRAPOLATION)
+    t_cold = max(T_COLD, min(r.x_min for r in relevant) - MAX_EXTRAPOLATION)
+    data_span = max(r.x_max for r in relevant) - min(r.x_min for r in relevant)
+    slope_known = data_span >= MIN_SPAN_FOR_SLOPE
+    if not slope_known:
+        t_cold = t_warm
 
     # One single room too cold while the others are fine -> fix that room.
-    short = [r for r in relevant if min(r.error(T_WARM), r.error(T_COLD)) < SHORT_LIMIT]
+    short = [r for r in relevant if min(r.error(t_warm), r.error(t_cold)) < SHORT_LIMIT]
     others = [r for r in relevant if r not in short]
     if (
         len(relevant) >= 3
         and len(short) == 1
         and others
-        and all(min(r.error(T_WARM), r.error(T_COLD)) >= -TOLERANCE for r in others)
+        and all(min(r.error(t_warm), r.error(t_cold)) >= -TOLERANCE for r in others)
     ):
         return Recommendation(
             status="room_level", room=short[0].config.name, reasons=["single_room"]
         )
 
-    e_warm = _weighted(relevant, T_WARM)
-    e_cold = _weighted(relevant, T_COLD)
+    e_warm = _weighted(relevant, t_warm)
+    e_cold = _weighted(relevant, t_cold)
     if abs(e_warm) < TOLERANCE and abs(e_cold) < TOLERANCE:
         return Recommendation(status="ok", reasons=["comfortable"])
 
     # Room deviation -> flow deviation: dVL = -dTroom * (1 + |curve slope|).
     gain = 1.0 + (abs(measured_slope) if measured_slope is not None else 1.0)
-    d_warm = -e_warm * gain
-    d_cold = -e_cold * gain
-    if abs(e_cold - e_warm) < 0.4:
+    d_w = -e_warm * gain
+    d_c = -e_cold * gain
+    reasons: list[str] = []
+    if not slope_known or abs(e_cold - e_warm) < 0.4:
         kind = "parallel"
-        d_warm = d_cold = (d_warm + d_cold) / 2
+        d_warm = d_cold = (d_w + d_c) / 2
+        if not slope_known:
+            reasons.append("outdoor_range_small")
     else:
-        kind = "steeper" if d_cold > d_warm else "flatter"
+        kind = "steeper" if d_c > d_w else "flatter"
+        # Wanted change is linear in outdoor temperature; carry it from the
+        # evaluated range to the model's reference points.
+        per_k = (d_c - d_w) / (t_cold - t_warm)
+        d_warm = d_w + per_k * (T_WARM - t_warm)
+        d_cold = d_w + per_k * (T_COLD - t_warm)
+        if t_cold > T_COLD:
+            reasons.append("extrapolated")
 
-    reasons = ["too_cold" if (e_warm + e_cold) < 0 else "too_warm"]
+    reasons.insert(0, "too_cold" if (e_warm + e_cold) < 0 else "too_warm")
     rec = Recommendation(status="change", kind=kind, reasons=reasons)
 
     if model is not None:

@@ -8,9 +8,12 @@ from datetime import datetime, timedelta
 from .building import BuildingResult, analyse_building
 from .curve_fit import MeasuredCurve, analyse_curve
 from .curves import CurveModel
-from .data import HourRecord, aggregate_days
+from .data import HourRecord, aggregate_days, exclusion_reason
 from .recommendation import WAIT_DAYS, Recommendation, recommend
 from .rooms import RoomConfig, RoomResult, analyse_rooms, bottleneck
+
+# Hours of data needed after a curve change before recommending again.
+MIN_HOURS_AFTER_CHANGE = 72
 
 
 @dataclass
@@ -46,6 +49,7 @@ def run_analysis(
     config: AnalysisConfig,
     now: datetime,
     last_change: datetime | None = None,
+    data_from: datetime | None = None,
 ) -> AnalysisResult:
     """Building model on all data; curve and rooms only after the last change.
 
@@ -56,16 +60,24 @@ def run_analysis(
     notes: list[str] = []
     building = analyse_building(aggregate_days(hours))
 
-    used = hours
-    used_from = None
+    # Data before `data_from` (set by the user, e.g. old night set-back) is
+    # never used for curve and rooms.
+    used = [h for h in hours if data_from is None or h.start >= data_from]
+    used_from = data_from
+    collecting = False
     if last_change is not None:
         settle = timedelta(days=WAIT_DAYS.get(config.emitter, 3))
-        after = [h for h in hours if h.start >= last_change + settle]
-        if len(after) >= 72:
+        start = last_change + settle
+        after = [h for h in used if h.start >= start]
+        usable = sum(1 for h in after if not exclusion_reason(h))
+        if usable >= MIN_HOURS_AFTER_CHANGE:
             used = after
-            used_from = last_change + settle
+            used_from = start if data_from is None else max(start, data_from)
         else:
-            notes.append("mixed_before_after_change")
+            # Not enough data after the change yet: show the old analysis,
+            # but do not recommend anything based on it.
+            collecting = True
+            notes.append("collecting_after_change")
 
     curve = analyse_curve(used, config.max_flow)
     rooms = analyse_rooms(
@@ -86,6 +98,7 @@ def run_analysis(
         now,
         config.cost_per_k,
         data_ok,
+        collecting,
     )
     return AnalysisResult(
         building=building,

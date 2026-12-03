@@ -37,6 +37,7 @@ The first useful results need about one to two weeks of heating data (long-term 
 ### What version 0.1 provides
 
 - Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
+- Curve changes are detected automatically; short-term overrides by automations (e.g. using PV surplus) are recognised and left out of the analysis. Optional start date for usable data.
 - Buttons: "I changed the heating curve" (starts an observation period), "Recalculate now"
 - Optional virtual room sensor; writing it to the controller only after explicit opt-in with risk acceptance, plus a switch to stop immediately
 - Original settings saved once after installation (never overwritten automatically); restore them from the options menu after a preview and explicit confirmation
