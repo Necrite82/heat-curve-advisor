@@ -62,7 +62,8 @@ async def async_get_config_entry_diagnostics(
                 {
                     "room": f"room_{i + 1}",
                     "slope": None if r.slope is None else round(r.slope, 2),
-                    "deviation_at_minus_10": round(r.error(-10), 1),
+                    "judged_at_outdoor": round(r.cold_point(), 1),
+                    "deviation_when_cold": round(r.error(r.cold_point()), 1),
                     "extra_heat": r.config.extra_heat,
                     "quality": r.quality,
                 }

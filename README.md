@@ -1,6 +1,6 @@
 # Heat Curve Advisor (Heizkurven-Assistent)
 
-> ⚠️ **Beta – early development. Use at your own risk.** There is no working release yet.
+> ⚠️ **Beta – use at your own risk.** Install via HACS/Marketplace as a custom repository (see below).
 > 🇩🇪 [Deutsche Version](README.de.md)
 
 A Home Assistant custom integration that analyses how well the **heating curve of your heat pump fits your house** – and tells you, in your manufacturer's own terms, what to change.

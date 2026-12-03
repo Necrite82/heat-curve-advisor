@@ -48,10 +48,10 @@ class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Start writing."""
-        self._manager.write_enabled = True
+        await self._manager.async_set_write(True)
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        """Stop writing immediately."""
-        self._manager.write_enabled = False
+        """Stop writing immediately (writes the stop value if configured)."""
+        await self._manager.async_set_write(False)
         self.async_write_ha_state()

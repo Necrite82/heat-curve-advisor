@@ -48,6 +48,7 @@ from .const import (
     CONF_ROOMS,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
+    CONF_VIRTUAL_STOP_VALUE,
     CONF_VIRTUAL_TARGET,
     CONF_VIRTUAL_WRITE,
     CURVE_FIELDS,
@@ -129,6 +130,12 @@ def _entity_infos(hass: HomeAssistant) -> list[EntityInfo]:
         if area is None and entry and entry.device_id:
             device = dev_reg.async_get(entry.device_id)
             area = device.area_id if device else None
+        try:
+            value: float | None = float(state.state)
+        except ValueError:
+            value = None
+        if value is not None and state.attributes.get("unit_of_measurement") == "°F":
+            value = (value - 32) * 5 / 9
         infos.append(
             EntityInfo(
                 entity_id=state.entity_id,
@@ -137,6 +144,8 @@ def _entity_infos(hass: HomeAssistant) -> list[EntityInfo]:
                 unit=state.attributes.get("unit_of_measurement"),
                 state_class=state.attributes.get("state_class"),
                 area=area,
+                value=value,
+                entity_category=entry.entity_category if entry else None,
             )
         )
     return infos
@@ -169,7 +178,9 @@ class _FlowBase:
             cands = self._suggestions.get(key, [])
             if key not in self._data and cands and not is_clear(cands):
                 lines.append(f"- {key}: " + ", ".join(c[0] for c in cands))
-        return "\n".join(lines) if lines else "-"
+        # Language-neutral marker; empty when there is nothing to show (an
+        # empty line followed by "-" would be rendered as a heading).
+        return ("\n\n🔎\n" + "\n".join(lines)) if lines else ""
 
     def _clean(self, user_input: dict[str, Any], keys: list[str]) -> None:
         """Store input; drop optional fields that were cleared."""
@@ -304,10 +315,14 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             self._init_suggestions()
         if user_input is not None:
             self._data[CONF_NAME] = user_input[CONF_NAME]
-            self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
+            self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_DATA_FROM])
             return await self.async_step_circuit()
-        schema = vol.Schema({vol.Required(CONF_NAME, default="Heat Curve Advisor"): str}).extend(
-            self._schema_general().schema
+        schema = (
+            vol.Schema({vol.Required(CONF_NAME, default="Heat Curve Advisor"): str})
+            .extend(self._schema_general().schema)
+            .extend(
+                {_opt(CONF_DATA_FROM, self._data.get(CONF_DATA_FROM)): selector.DateTimeSelector()}
+            )
         )
         return self.async_show_form(
             step_id="user",
@@ -430,7 +445,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         return self.async_show_form(
             step_id="general",
             data_schema=self._schema_general(),
-            description_placeholders={"hints": "-"},
+            description_placeholders={"hints": ""},
         )
 
     async def async_step_circuit(
@@ -455,7 +470,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         return self.async_show_form(
             step_id="circuit",
             data_schema=self._schema_circuit(),
-            description_placeholders={"hints": "-"},
+            description_placeholders={"hints": ""},
         )
 
     async def async_step_curve(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -482,7 +497,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         return self.async_show_form(
             step_id="energy",
             data_schema=self._schema_energy(),
-            description_placeholders={"hints": "-"},
+            description_placeholders={"hints": ""},
         )
 
     async def async_step_rooms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -545,7 +560,9 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             elif write and not user_input.get(CONF_VIRTUAL_TARGET):
                 errors[CONF_VIRTUAL_TARGET] = "target_required"
             else:
-                self._clean(user_input, [CONF_VIRTUAL_ROOMS, CONF_VIRTUAL_TARGET])
+                self._clean(
+                    user_input, [CONF_VIRTUAL_ROOMS, CONF_VIRTUAL_TARGET, CONF_VIRTUAL_STOP_VALUE]
+                )
                 self._data[CONF_VIRTUAL_WRITE] = write
                 self._data[CONF_VIRTUAL_ACCEPT] = bool(user_input.get(CONF_VIRTUAL_ACCEPT))
                 return await self.async_step_init()
@@ -556,6 +573,9 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                     CONF_VIRTUAL_WRITE, default=self._data.get(CONF_VIRTUAL_WRITE, False)
                 ): selector.BooleanSelector(),
                 _opt(CONF_VIRTUAL_TARGET, self._data.get(CONF_VIRTUAL_TARGET)): WRITE_TARGET,
+                _opt(CONF_VIRTUAL_STOP_VALUE, self._data.get(CONF_VIRTUAL_STOP_VALUE)): _number(
+                    -50, 50, 0.5
+                ),
                 vol.Required(
                     CONF_VIRTUAL_ACCEPT, default=self._data.get(CONF_VIRTUAL_ACCEPT, False)
                 ): selector.BooleanSelector(),

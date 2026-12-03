@@ -1,6 +1,6 @@
 # Heizkurven-Assistent (Heat Curve Advisor)
 
-> ⚠️ **Beta – frühe Entwicklung. Nutzung auf eigene Gefahr.** Es gibt noch keine lauffähige Version.
+> ⚠️ **Beta – Nutzung auf eigene Gefahr.** Installation über HACS/Marketplace als benutzerdefiniertes Repository (siehe unten).
 > 🇬🇧 [English version](README.md)
 
 Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner Wärmepumpe zu deinem Haus passt** – und in den Begriffen deines Herstellers sagt, was du ändern solltest.

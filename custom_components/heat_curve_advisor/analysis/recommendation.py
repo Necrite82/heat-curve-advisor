@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from .curves import T_COLD, T_WARM, CurveModel
-from .rooms import RoomResult
+from .rooms import MAX_EXTRAPOLATION, RoomResult
 
 # A room deviation smaller than this (K) is "fine".
 TOLERANCE = 0.3
@@ -16,8 +16,6 @@ SHORT_LIMIT = -0.5
 DEFAULT_COST_PER_K = 0.025
 # Days to wait after a curve change before recommending again.
 WAIT_DAYS = {"radiators": 2, "underfloor": 5, "mixed": 4, "fan_coils": 1}
-# Room behaviour is not extrapolated further than this beyond the data (K).
-MAX_EXTRAPOLATION = 5.0
 # Below this outdoor span of the data only a parallel shift can be judged.
 MIN_SPAN_FOR_SLOPE = 5.0
 

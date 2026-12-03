@@ -71,8 +71,10 @@ def _rooms_attrs(res: AnalysisResult) -> dict[str, Any]:
             {
                 "name": r.config.name,
                 "slope_k_per_k": _r(r.slope),
-                "expected_at_minus_10": _r(r.predict(-10), 1),
-                "deviation_at_minus_10": _r(r.error(-10), 1),
+                "judged_at_outdoor": _r(r.cold_point(), 1),
+                "expected_when_cold": _r(r.predict(r.cold_point()), 1),
+                "deviation_when_cold": _r(r.error(r.cold_point()), 1),
+                "nights_outdoor_min": _r(r.x_min, 1),
                 "extra_heat": r.config.extra_heat,
                 "quality": r.quality,
             }

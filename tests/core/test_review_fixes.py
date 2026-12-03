@@ -116,3 +116,12 @@ def test_small_outdoor_range_gives_parallel_only():
     assert rec.kind == "parallel"
     assert "outdoor_range_small" in rec.reasons
     assert abs(rec.d_cold) < 4  # not driven by a -10 °C extrapolation
+
+
+def test_room_values_are_not_extrapolated_to_minus_10():
+    hours = [h for h in make_hours(days=40) if h.outdoor >= 2.0]
+    rooms = analyse_rooms(hours, ROOMS)
+    room_a = next(r for r in rooms if r.config.room_id == "a")
+    assert room_a.x_min >= 2.0
+    assert room_a.cold_point() == pytest.approx(room_a.x_min - 5.0)
+    assert room_a.cold_point() > -10

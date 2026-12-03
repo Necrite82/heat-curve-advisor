@@ -9,7 +9,7 @@ DOMAIN: Final = "heat_curve_advisor"
 
 UPDATE_INTERVAL: Final = timedelta(hours=1)
 VIRTUAL_WRITE_INTERVAL: Final = timedelta(minutes=5)
-VIRTUAL_STALE_AFTER: Final = timedelta(minutes=30)
+VIRTUAL_STALE_AFTER: Final = timedelta(hours=2)
 
 # Config keys
 CONF_OUTDOOR: Final = "outdoor"
@@ -40,6 +40,7 @@ CONF_VIRTUAL_ROOMS: Final = "virtual_rooms"
 CONF_VIRTUAL_WRITE: Final = "virtual_write"
 CONF_VIRTUAL_TARGET: Final = "virtual_target"
 CONF_VIRTUAL_ACCEPT: Final = "virtual_accept_risk"
+CONF_VIRTUAL_STOP_VALUE: Final = "virtual_stop_value"
 
 EMITTERS: Final = ["radiators", "underfloor", "mixed", "fan_coils"]
 CURVE_MODELS: Final = ["buderus", "viessmann", "vaillant", "points", "none"]

@@ -7,6 +7,9 @@ from dataclasses import dataclass
 from .data import HourRecord, exclusion_reason
 from .regression import robust_linear_fit
 
+# Room behaviour is not extrapolated further than this beyond the data (K).
+MAX_EXTRAPOLATION = 5.0
+
 
 @dataclass(frozen=True)
 class RoomConfig:
@@ -41,6 +44,13 @@ class RoomResult:
     def error(self, t_out: float) -> float:
         """Expected deviation from the target (negative = too cold)."""
         return self.predict(t_out) - self.config.target
+
+    def cold_point(self, t_out: float = -10.0) -> float:
+        """Coldest outdoor temperature that may be judged from the data.
+
+        Never more than MAX_EXTRAPOLATION K below the coldest measured night.
+        """
+        return max(t_out, self.x_min - MAX_EXTRAPOLATION)
 
 
 def is_night(hour: int, start: int, end: int) -> bool:
@@ -99,11 +109,14 @@ def analyse_rooms(
 
 
 def bottleneck(results: list[RoomResult], t_out: float = -10.0) -> RoomResult | None:
-    """Room with the largest expected shortfall at t_out.
+    """Room with the largest expected shortfall when it gets cold.
 
-    Rooms with extra heat (wood stove ...) or weight 0 are not considered.
+    Judged at the coldest outdoor temperature the data allows (see
+    `cold_point`), the same for all rooms. Rooms with extra heat (wood
+    stove ...) or weight 0 are not considered.
     """
     candidates = [r for r in results if not r.config.extra_heat and r.config.weight > 0]
     if not candidates:
         return None
-    return min(candidates, key=lambda r: r.error(t_out))
+    t = max(r.cold_point(t_out) for r in candidates)
+    return min(candidates, key=lambda r: r.error(t))

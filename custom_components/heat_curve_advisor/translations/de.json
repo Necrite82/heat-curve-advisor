@@ -3,19 +3,23 @@
     "step": {
       "user": {
         "title": "Heizkurven-Assistent (Beta)",
-        "description": "Beta – Nutzung auf eigene Gefahr. Die Integration wertet nur aus und berät; sie verändert nichts an deiner Heizung.\n\nEindeutige Vorschläge sind schon eingetragen. Bitte prüfen.\n\nWeitere gefundene Kandidaten:\n{hints}",
+        "description": "Beta – Nutzung auf eigene Gefahr. Die Integration wertet nur aus und berät; sie verändert nichts an deiner Heizung.\n\nEindeutige Vorschläge sind schon eingetragen – bitte prüfen. Zu jedem Feld gibt es eine kurze Erklärung.{hints}",
         "data": {
           "name": "Name",
           "outdoor": "Außentemperatur",
-          "outdoor_damped": "Gedämpfte Außentemperatur (optional)"
+          "outdoor_damped": "Gedämpfte Außentemperatur (optional)",
+          "data_from": "Daten verwenden ab (optional)"
         },
         "data_description": {
-          "outdoor_damped": "Liefert deine Wärmepumpe eine gedämpfte/gemittelte Außentemperatur, wird sie für die Kurve genutzt."
+          "outdoor_damped": "Viele Regler mitteln die Außentemperatur über Stunden („gedämpft“). Gibt es den Wert bei dir, wähle ihn – die Heizkurve wird damit berechnet.",
+          "name": "Wird als Gerätename angezeigt; die Entitäts-IDs werden daraus gebildet.",
+          "outdoor": "Die Außentemperatur, mit der deine Wärmepumpe regelt (meist ihr eigener Außenfühler). Braucht Langzeitstatistik.",
+          "data_from": "Optional. Ältere Daten werden für Kurve und Räume ignoriert – z. B. wenn du kürzlich die Heizkurve geändert, eine Nachtabsenkung abgeschaltet oder Raumfühler getauscht hast. Leer lassen = alles verwenden."
         }
       },
       "circuit": {
         "title": "Heizkreis",
-        "description": "Weitere gefundene Kandidaten:\n{hints}",
+        "description": "Einstellungen des Heizkreises.{hints}",
         "data": {
           "emitter": "Wärmeübergabe",
           "flow_target": "Vorlauftemperatur Soll",
@@ -23,6 +27,14 @@
           "return_temp": "Rücklauftemperatur (optional)",
           "max_flow": "Maximale Vorlauftemperatur",
           "curve_model": "Heizkurven-Art deines Reglers"
+        },
+        "data_description": {
+          "emitter": "Womit deine Räume beheizt werden. Fußbodenheizung reagiert träge; der Assistent wartet dann länger und schlägt kleinere Schritte vor.",
+          "flow_target": "Die Vorlauftemperatur, die der Regler anfordert („Soll“, „berechnet“), nicht die gemessene.",
+          "flow_actual": "Gemessene Vorlauftemperatur. Optional, für Prüfungen.",
+          "return_temp": "Gemessene Rücklauftemperatur. Optional, für die Spreizung.",
+          "max_flow": "Die am Regler eingestellte maximale Vorlauftemperatur. Empfehlungen gehen nie darüber.",
+          "curve_model": "Wie dein Regler die Heizkurve beschreibt. Wähle deinen Hersteller; wenn unsicher, „Unbekannt“ – dann kommen Empfehlungen in °C Vorlauf."
         }
       },
       "curve": {
@@ -50,22 +62,43 @@
           "curve_entity": "Heizkurven-Zahl – Entität (optional)",
           "vl_cold_entity": "Kalter Punkt – Entität (optional)",
           "vl_warm_entity": "Warmer Punkt – Entität (optional)"
+        },
+        "data_description": {
+          "design": "Vorlauftemperatur bei der Auslegungs-Außentemperatur (Bosch/Buderus: „Auslegungstemperatur“).",
+          "footpoint": "Vorlauftemperatur bei etwa 20 °C außen („Fußpunkt“).",
+          "offset": "Parallelverschiebung der ganzen Kurve (Raumtemperatur-Anhebung).",
+          "t_design": "Kälteste Außentemperatur, für die die Anlage ausgelegt ist (oft −10 bis −16 °C).",
+          "slope": "Steilheit der Kurve (Viessmann: „Neigung“).",
+          "level": "Parallelverschiebung (Viessmann: „Niveau“).",
+          "room_set": "Am Regler eingestellte Raumsolltemperatur.",
+          "curve": "Heizkurven-Zahl (Vaillant).",
+          "vl_cold": "Vorlauf am kalten Punkt einer Zwei-Punkt-Kurve.",
+          "vl_warm": "Vorlauf am warmen Punkt einer Zwei-Punkt-Kurve.",
+          "t_cold": "Außentemperatur des kalten Punkts.",
+          "t_warm": "Außentemperatur des warmen Punkts."
         }
       },
       "energy": {
         "title": "Energie und Status",
-        "description": "Woher kommen deine Werte? Am besten ist ein eigener Wärmepumpen-Zähler, interne Werte der Wärmepumpe gehen auch. Ein Hauszähler oder der Hausverbrauch vom Wechselrichter ist für die Wärmepumpe nicht geeignet.\n\nWeitere gefundene Kandidaten:\n{hints}",
+        "description": "Woher kommen deine Werte? Am besten ist ein eigener Wärmepumpen-Zähler, interne Werte der Wärmepumpe gehen auch. Ein Hauszähler oder der Hausverbrauch vom Wechselrichter ist für die Wärmepumpe nicht geeignet.{hints}",
         "data": {
           "heat_heating": "Wärmemenge Heizen",
           "elec_heating": "Strom Heizen",
           "heat_dhw": "Wärmemenge Warmwasser",
           "elec_dhw": "Strom Warmwasser",
           "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)"
+        },
+        "data_description": {
+          "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
+          "elec_heating": "Strom fürs Heizen (kWh, Zähler). Optional.",
+          "heat_dhw": "Wärme für Warmwasser (kWh). Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
+          "elec_dhw": "Strom für Warmwasser (kWh). Optional.",
+          "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen."
         }
       },
       "rooms": {
         "title": "Räume",
-        "description": "Raumfühler wurden vorgeschlagen (einer je Bereich). Entferne die, die nicht genutzt werden sollen.",
+        "description": "Wähle die Temperaturfühler der beheizten Räume. Vorschläge sind vorausgewählt – entferne unbeheizte Räume (Garage, Keller, Windfang), Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen. Nimm kalibrierte Fühler, falls vorhanden.",
         "data": {
           "rooms": "Raum-Temperatursensoren"
         }
@@ -78,7 +111,9 @@
           "extra_heat": "Fremdwärme (Kaminofen, großes Südfenster …)"
         },
         "data_description": {
-          "extra_heat": "Solch ein Raum wird angezeigt, aber nie als alleiniger Bezugsraum verwendet."
+          "extra_heat": "Solch ein Raum wird angezeigt, aber nie als alleiniger Bezugsraum verwendet.",
+          "target": "Die Temperatur, die du in diesem Raum möchtest. „Zu kalt“ wird daran gemessen.",
+          "weight": "Wie wichtig der Raum ist: 0 = nur anzeigen, 1 = normal, 2–3 = wichtiger (z. B. Wohnzimmer)."
         }
       }
     }
@@ -107,11 +142,15 @@
         "data": {
           "outdoor": "Außentemperatur",
           "outdoor_damped": "Gedämpfte Außentemperatur (optional)"
+        },
+        "data_description": {
+          "outdoor": "Die Außentemperatur, mit der deine Wärmepumpe regelt (meist ihr eigener Außenfühler). Braucht Langzeitstatistik.",
+          "outdoor_damped": "Viele Regler mitteln die Außentemperatur über Stunden („gedämpft“). Gibt es den Wert bei dir, wähle ihn – die Heizkurve wird damit berechnet."
         }
       },
       "circuit": {
         "title": "Heizkreis",
-        "description": "{hints}",
+        "description": "Einstellungen des Heizkreises.{hints}",
         "data": {
           "emitter": "Wärmeübergabe",
           "flow_target": "Vorlauftemperatur Soll",
@@ -119,6 +158,14 @@
           "return_temp": "Rücklauftemperatur (optional)",
           "max_flow": "Maximale Vorlauftemperatur",
           "curve_model": "Heizkurven-Art deines Reglers"
+        },
+        "data_description": {
+          "emitter": "Womit deine Räume beheizt werden. Fußbodenheizung reagiert träge; der Assistent wartet dann länger und schlägt kleinere Schritte vor.",
+          "flow_target": "Die Vorlauftemperatur, die der Regler anfordert („Soll“, „berechnet“), nicht die gemessene.",
+          "flow_actual": "Gemessene Vorlauftemperatur. Optional, für Prüfungen.",
+          "return_temp": "Gemessene Rücklauftemperatur. Optional, für die Spreizung.",
+          "max_flow": "Die am Regler eingestellte maximale Vorlauftemperatur. Empfehlungen gehen nie darüber.",
+          "curve_model": "Wie dein Regler die Heizkurve beschreibt. Wähle deinen Hersteller; wenn unsicher, „Unbekannt“ – dann kommen Empfehlungen in °C Vorlauf."
         }
       },
       "curve": {
@@ -145,24 +192,46 @@
           "curve_entity": "Heizkurven-Zahl – Entität (optional)",
           "vl_cold_entity": "Kalter Punkt – Entität (optional)",
           "vl_warm_entity": "Warmer Punkt – Entität (optional)"
+        },
+        "data_description": {
+          "design": "Vorlauftemperatur bei der Auslegungs-Außentemperatur (Bosch/Buderus: „Auslegungstemperatur“).",
+          "footpoint": "Vorlauftemperatur bei etwa 20 °C außen („Fußpunkt“).",
+          "offset": "Parallelverschiebung der ganzen Kurve (Raumtemperatur-Anhebung).",
+          "t_design": "Kälteste Außentemperatur, für die die Anlage ausgelegt ist (oft −10 bis −16 °C).",
+          "slope": "Steilheit der Kurve (Viessmann: „Neigung“).",
+          "level": "Parallelverschiebung (Viessmann: „Niveau“).",
+          "room_set": "Am Regler eingestellte Raumsolltemperatur.",
+          "curve": "Heizkurven-Zahl (Vaillant).",
+          "vl_cold": "Vorlauf am kalten Punkt einer Zwei-Punkt-Kurve.",
+          "vl_warm": "Vorlauf am warmen Punkt einer Zwei-Punkt-Kurve.",
+          "t_cold": "Außentemperatur des kalten Punkts.",
+          "t_warm": "Außentemperatur des warmen Punkts."
         }
       },
       "energy": {
         "title": "Energie und Status",
-        "description": "{hints}",
+        "description": "Woher kommen deine Werte? Am besten ist ein eigener Wärmepumpen-Zähler, interne Werte der Wärmepumpe gehen auch. Ein Hauszähler oder der Hausverbrauch vom Wechselrichter ist für die Wärmepumpe nicht geeignet.{hints}",
         "data": {
           "heat_heating": "Wärmemenge Heizen",
           "elec_heating": "Strom Heizen",
           "heat_dhw": "Wärmemenge Warmwasser",
           "elec_dhw": "Strom Warmwasser",
           "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)"
+        },
+        "data_description": {
+          "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
+          "elec_heating": "Strom fürs Heizen (kWh, Zähler). Optional.",
+          "heat_dhw": "Wärme für Warmwasser (kWh). Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
+          "elec_dhw": "Strom für Warmwasser (kWh). Optional.",
+          "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen."
         }
       },
       "rooms": {
         "title": "Räume",
         "data": {
           "rooms": "Raum-Temperatursensoren"
-        }
+        },
+        "description": "Wähle die Temperaturfühler der beheizten Räume. Vorschläge sind vorausgewählt – entferne unbeheizte Räume (Garage, Keller, Windfang), Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen. Nimm kalibrierte Fühler, falls vorhanden."
       },
       "room": {
         "title": "Raum: {room}",
@@ -170,6 +239,11 @@
           "target": "Wunschtemperatur",
           "weight": "Gewichtung (0 = nur Info)",
           "extra_heat": "Fremdwärme (Kaminofen, großes Südfenster …)"
+        },
+        "data_description": {
+          "target": "Die Temperatur, die du in diesem Raum möchtest. „Zu kalt“ wird daran gemessen.",
+          "weight": "Wie wichtig der Raum ist: 0 = nur anzeigen, 1 = normal, 2–3 = wichtiger (z. B. Wohnzimmer).",
+          "extra_heat": "Solch ein Raum wird angezeigt, aber nie als alleiniger Bezugsraum verwendet."
         }
       },
       "advanced": {
@@ -192,7 +266,13 @@
           "virtual_rooms": "Räume für den virtuellen Raumfühler",
           "virtual_write": "Wert in die Heizung schreiben",
           "virtual_target": "Ziel-Entität (z. B. Raumtemperatur der Fernbedienung)",
-          "virtual_accept_risk": "Ich habe den Warnhinweis gelesen und übernehme das Risiko"
+          "virtual_accept_risk": "Ich habe den Warnhinweis gelesen und übernehme das Risiko",
+          "virtual_stop_value": "Wert beim Stoppen (optional)"
+        },
+        "data_description": {
+          "virtual_stop_value": "Wird einmal geschrieben, wenn das Schreiben ausgeschaltet wird oder wegen fehlender Raumdaten stoppt, damit der Regler nicht mit einem eingefrorenen Wert weiterregelt. Beispiel EMS-ESP: −1 schaltet den Fernfühler ab – bitte in der Doku deines Reglers prüfen. Leer lassen = nichts schreiben.",
+          "virtual_target": "Der Raumtemperatur-Eingang deines Reglers, z. B. die Fernbedienungs-Raumtemperatur bei EMS-ESP.",
+          "virtual_rooms": "Median dieser Räume; Werte über der Grenze oder mehr als 2 K über dem Median werden verworfen."
         }
       },
       "baseline": {
@@ -321,7 +401,11 @@
     },
     "virtual_stale": {
       "title": "Virtuelle Raumtemperatur nicht geschrieben",
-      "description": "Seit über 30 Minuten gab es zu wenige plausible Raumwerte, deshalb wurde nichts in die Heizung geschrieben. Bitte Raumfühler prüfen."
+      "description": "Seit über 2 Stunden hat kein plausibler Raumfühler gemeldet, deshalb wurde nichts geschrieben und – falls eingestellt – der Wert beim Stoppen gesendet. Bitte Raumfühler prüfen."
+    },
+    "virtual_write_failed": {
+      "title": "Schreiben der virtuellen Raumtemperatur fehlgeschlagen",
+      "description": "Schreiben in {entity} ist fehlgeschlagen: {error}. Bitte Entität und Verbindung zum Regler prüfen. Die Integration versucht es alle 5 Minuten erneut."
     }
   }
 }

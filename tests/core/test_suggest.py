@@ -56,3 +56,47 @@ def test_rooms_prefer_calibrated_and_skip_outdoor():
         "sensor.room_1_temperature_calibrated",
         "sensor.room_2_temperature",
     ]
+
+
+def test_rooms_skip_heat_sources_devices_and_unheated():
+    entities = [
+        _t("sensor.living_room_temperature", "Living", area="living_room"),
+        _t("sensor.display_food_probe_temperature", "Food probe", area="kitchen"),
+        _t("sensor.kitchen_temperature", "Kitchen", area="kitchen"),
+        _t("sensor.living_room_temperature_change_20_min", "Change", area="living_room"),
+        _t("sensor.shellypro3em_device_temperature", "Device", area="cellar"),
+        EntityInfo(
+            "sensor.entrance_temperature",
+            "Entrance",
+            "temperature",
+            "°C",
+            "measurement",
+            "entrance",
+            value=13.9,
+        ),
+        EntityInfo(
+            "sensor.hall_temperature",
+            "Hall",
+            "temperature",
+            "°C",
+            "measurement",
+            "hall",
+            entity_category="diagnostic",
+        ),
+        # calibrated template sensor without area is matched to its room
+        EntityInfo(
+            "sensor.bathroom_temperature_calibrated",
+            "Bath calibrated",
+            "temperature",
+            "°C",
+            "measurement",
+            None,
+            value=21.0,
+        ),
+        _t("sensor.bathroom_temperature", "Bath", area="bathroom"),
+    ]
+    assert suggest_rooms(entities) == [
+        "sensor.bathroom_temperature_calibrated",
+        "sensor.kitchen_temperature",
+        "sensor.living_room_temperature",
+    ]

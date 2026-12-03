@@ -170,3 +170,41 @@ async def test_options_remove_optional_sensor(hass: HomeAssistant) -> None:
     assert "heat_heating" not in entry.runtime_data.conf
     assert entry.runtime_data.conf["flow_target"] == CONFIG["flow_target"]
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_virtual_write_stop_value_and_failure(hass: HomeAssistant) -> None:
+    """Writing only when enabled; stop value on switch-off; failures become repairs."""
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    _states(hass)
+    hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
+    calls = async_mock_service(hass, "number", "set_value")
+    options = {
+        **CONFIG,
+        "virtual_rooms": ["sensor.room_1", "sensor.room_2"],
+        "virtual_write": True,
+        "virtual_accept_risk": True,
+        "virtual_target": "number.remote_temp",
+        "virtual_stop_value": -1,
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = entry.runtime_data.virtual
+    assert manager.value == 20.75
+
+    await manager.async_set_write(True)
+    assert calls[-1].data["value"] == 20.75
+    await manager.async_set_write(False)
+    assert calls[-1].data["value"] == -1
+    count = len(calls)
+    await manager.async_set_write(False)  # stop value only once
+    assert len(calls) == count
+
+    hass.services.async_remove("number", "set_value")
+    manager.last_written = None
+    await manager.async_set_write(True)
+    issues = ir.async_get(hass).issues
+    assert any(i[1].startswith("virtual_write_failed_") for i in issues)
+    assert await hass.config_entries.async_unload(entry.entry_id)

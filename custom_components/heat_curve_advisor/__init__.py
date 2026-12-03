@@ -9,6 +9,7 @@ from .const import (
     CONF_MAX_VALID_ROOM,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
+    CONF_VIRTUAL_STOP_VALUE,
     CONF_VIRTUAL_TARGET,
     CONF_VIRTUAL_WRITE,
 )
@@ -34,6 +35,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
             conf[CONF_VIRTUAL_ROOMS],
             float(conf.get(CONF_MAX_VALID_ROOM, 24.0)),
             conf.get(CONF_VIRTUAL_TARGET) if write else None,
+            conf.get(CONF_VIRTUAL_STOP_VALUE),
         )
         coordinator.virtual = manager
         manager.async_start()

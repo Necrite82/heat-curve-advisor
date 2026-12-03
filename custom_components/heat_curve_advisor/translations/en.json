@@ -3,19 +3,23 @@
     "step": {
       "user": {
         "title": "Heat Curve Advisor (beta)",
-        "description": "Beta – use at your own risk. The integration only analyses and advises; it does not change your heating.\n\nSuggestions are pre-filled where they are clear. Please check them.\n\nOther candidates found:\n{hints}",
+        "description": "Beta – use at your own risk. The integration only analyses and advises; it does not change your heating.\n\nClear suggestions are already filled in – please check them. Every field has a short explanation.{hints}",
         "data": {
           "name": "Name",
           "outdoor": "Outdoor temperature",
-          "outdoor_damped": "Damped outdoor temperature (optional)"
+          "outdoor_damped": "Damped outdoor temperature (optional)",
+          "data_from": "Use data from (optional)"
         },
         "data_description": {
-          "outdoor_damped": "If your heat pump provides a damped/averaged outdoor temperature, it is used for the curve."
+          "outdoor_damped": "Many controllers average the outdoor temperature over hours (\"damped\"). If yours provides it, select it – the heating curve is calculated from it.",
+          "name": "Shown as device name; entity IDs are derived from it.",
+          "outdoor": "The outdoor temperature your heat pump uses (usually from its own outdoor sensor). Must have long-term statistics.",
+          "data_from": "Optional. Ignore older data for curve and rooms – e.g. if you changed the heating curve, switched off a night set-back or replaced room sensors recently. Leave empty to use everything."
         }
       },
       "circuit": {
         "title": "Heating circuit",
-        "description": "Other candidates found:\n{hints}",
+        "description": "Settings of the heating circuit.{hints}",
         "data": {
           "emitter": "Heat emitters",
           "flow_target": "Flow temperature target",
@@ -23,6 +27,14 @@
           "return_temp": "Return temperature (optional)",
           "max_flow": "Maximum flow temperature",
           "curve_model": "Heating curve type of your controller"
+        },
+        "data_description": {
+          "emitter": "What heats your rooms. Underfloor heating reacts slowly; the advisor then waits longer and suggests smaller steps.",
+          "flow_target": "The flow temperature the controller asks for (\"target\", \"set\", \"calculated\"), not the measured one.",
+          "flow_actual": "Measured flow temperature. Optional, used for checks.",
+          "return_temp": "Measured return temperature. Optional, used for the flow/return spread.",
+          "max_flow": "The maximum flow temperature set on your controller. Recommendations never go above it.",
+          "curve_model": "How your controller describes the heating curve. Choose your manufacturer; if unsure, choose \"Unknown\" – you then get recommendations in °C flow temperature."
         }
       },
       "curve": {
@@ -50,22 +62,43 @@
           "curve_entity": "Heating curve number – entity (optional)",
           "vl_cold_entity": "Cold point – entity (optional)",
           "vl_warm_entity": "Warm point – entity (optional)"
+        },
+        "data_description": {
+          "design": "Flow temperature at the design outdoor temperature (Bosch/Buderus: \"design temperature\").",
+          "footpoint": "Flow temperature at about 20 °C outdoor (\"foot point\").",
+          "offset": "Parallel shift of the whole curve (room temperature offset).",
+          "t_design": "Coldest outdoor temperature the system is designed for (often −10 to −16 °C).",
+          "slope": "Steepness of the curve (Viessmann: \"slope\").",
+          "level": "Parallel shift (Viessmann: \"level\").",
+          "room_set": "Desired room temperature set on the controller.",
+          "curve": "Heating curve number (Vaillant).",
+          "vl_cold": "Flow temperature at the cold point of a two-point curve.",
+          "vl_warm": "Flow temperature at the warm point of a two-point curve.",
+          "t_cold": "Outdoor temperature of the cold point.",
+          "t_warm": "Outdoor temperature of the warm point."
         }
       },
       "energy": {
         "title": "Energy and status",
-        "description": "Select where your values come from: a dedicated heat pump meter is best, internal values of the heat pump are fine. A whole-house meter or inverter consumption cannot be used for the heat pump.\n\nOther candidates found:\n{hints}",
+        "description": "Where do your values come from? A dedicated heat pump meter is best, internal values of the heat pump are fine. A whole-house meter or inverter consumption cannot be used for the heat pump.{hints}",
         "data": {
           "heat_heating": "Heat produced – heating",
           "elec_heating": "Electricity used – heating",
           "heat_dhw": "Heat produced – hot water",
           "elec_dhw": "Electricity used – hot water",
           "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)"
+        },
+        "data_description": {
+          "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
+          "elec_heating": "Electricity used for space heating (kWh, counter). Optional.",
+          "heat_dhw": "Heat delivered for hot water (kWh). Hours with hot water production are left out of the curve analysis.",
+          "elec_dhw": "Electricity used for hot water (kWh). Optional.",
+          "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty."
         }
       },
       "rooms": {
         "title": "Rooms",
-        "description": "Room temperature sensors were suggested (one per area). Remove those that should not be used.",
+        "description": "Select the temperature sensors of heated rooms. Suggestions are pre-selected – remove unheated rooms (garage, cellar, entrance), sensors near heat sources (oven, wood stove, sunny window) and devices' internal temperatures. Use calibrated sensors if you have them.",
         "data": {
           "rooms": "Room temperature sensors"
         }
@@ -78,7 +111,9 @@
           "extra_heat": "Extra heat source (wood stove, large south window …)"
         },
         "data_description": {
-          "extra_heat": "Such a room is shown, but never used as the only reference."
+          "extra_heat": "Such a room is shown, but never used as the only reference.",
+          "target": "The temperature you want in this room. Too-low results are judged against it.",
+          "weight": "How important this room is: 0 = only shown, 1 = normal, 2–3 = more important (e.g. living room)."
         }
       }
     }
@@ -107,11 +142,15 @@
         "data": {
           "outdoor": "Outdoor temperature",
           "outdoor_damped": "Damped outdoor temperature (optional)"
+        },
+        "data_description": {
+          "outdoor": "The outdoor temperature your heat pump uses (usually from its own outdoor sensor). Must have long-term statistics.",
+          "outdoor_damped": "Many controllers average the outdoor temperature over hours (\"damped\"). If yours provides it, select it – the heating curve is calculated from it."
         }
       },
       "circuit": {
         "title": "Heating circuit",
-        "description": "{hints}",
+        "description": "Settings of the heating circuit.{hints}",
         "data": {
           "emitter": "Heat emitters",
           "flow_target": "Flow temperature target",
@@ -119,6 +158,14 @@
           "return_temp": "Return temperature (optional)",
           "max_flow": "Maximum flow temperature",
           "curve_model": "Heating curve type of your controller"
+        },
+        "data_description": {
+          "emitter": "What heats your rooms. Underfloor heating reacts slowly; the advisor then waits longer and suggests smaller steps.",
+          "flow_target": "The flow temperature the controller asks for (\"target\", \"set\", \"calculated\"), not the measured one.",
+          "flow_actual": "Measured flow temperature. Optional, used for checks.",
+          "return_temp": "Measured return temperature. Optional, used for the flow/return spread.",
+          "max_flow": "The maximum flow temperature set on your controller. Recommendations never go above it.",
+          "curve_model": "How your controller describes the heating curve. Choose your manufacturer; if unsure, choose \"Unknown\" – you then get recommendations in °C flow temperature."
         }
       },
       "curve": {
@@ -145,24 +192,46 @@
           "curve_entity": "Heating curve number – entity (optional)",
           "vl_cold_entity": "Cold point – entity (optional)",
           "vl_warm_entity": "Warm point – entity (optional)"
+        },
+        "data_description": {
+          "design": "Flow temperature at the design outdoor temperature (Bosch/Buderus: \"design temperature\").",
+          "footpoint": "Flow temperature at about 20 °C outdoor (\"foot point\").",
+          "offset": "Parallel shift of the whole curve (room temperature offset).",
+          "t_design": "Coldest outdoor temperature the system is designed for (often −10 to −16 °C).",
+          "slope": "Steepness of the curve (Viessmann: \"slope\").",
+          "level": "Parallel shift (Viessmann: \"level\").",
+          "room_set": "Desired room temperature set on the controller.",
+          "curve": "Heating curve number (Vaillant).",
+          "vl_cold": "Flow temperature at the cold point of a two-point curve.",
+          "vl_warm": "Flow temperature at the warm point of a two-point curve.",
+          "t_cold": "Outdoor temperature of the cold point.",
+          "t_warm": "Outdoor temperature of the warm point."
         }
       },
       "energy": {
         "title": "Energy and status",
-        "description": "{hints}",
+        "description": "Where do your values come from? A dedicated heat pump meter is best, internal values of the heat pump are fine. A whole-house meter or inverter consumption cannot be used for the heat pump.{hints}",
         "data": {
           "heat_heating": "Heat produced – heating",
           "elec_heating": "Electricity used – heating",
           "heat_dhw": "Heat produced – hot water",
           "elec_dhw": "Electricity used – hot water",
           "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)"
+        },
+        "data_description": {
+          "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
+          "elec_heating": "Electricity used for space heating (kWh, counter). Optional.",
+          "heat_dhw": "Heat delivered for hot water (kWh). Hours with hot water production are left out of the curve analysis.",
+          "elec_dhw": "Electricity used for hot water (kWh). Optional.",
+          "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty."
         }
       },
       "rooms": {
         "title": "Rooms",
         "data": {
           "rooms": "Room temperature sensors"
-        }
+        },
+        "description": "Select the temperature sensors of heated rooms. Suggestions are pre-selected – remove unheated rooms (garage, cellar, entrance), sensors near heat sources (oven, wood stove, sunny window) and devices' internal temperatures. Use calibrated sensors if you have them."
       },
       "room": {
         "title": "Room: {room}",
@@ -170,6 +239,11 @@
           "target": "Desired temperature",
           "weight": "Weight (0 = information only)",
           "extra_heat": "Extra heat source (wood stove, large south window …)"
+        },
+        "data_description": {
+          "target": "The temperature you want in this room. Too-low results are judged against it.",
+          "weight": "How important this room is: 0 = only shown, 1 = normal, 2–3 = more important (e.g. living room).",
+          "extra_heat": "Such a room is shown, but never used as the only reference."
         }
       },
       "advanced": {
@@ -192,7 +266,13 @@
           "virtual_rooms": "Rooms for the virtual sensor",
           "virtual_write": "Write value to the heating controller",
           "virtual_target": "Target entity (e.g. remote room temperature)",
-          "virtual_accept_risk": "I have read the warning and accept the risk"
+          "virtual_accept_risk": "I have read the warning and accept the risk",
+          "virtual_stop_value": "Value written when writing stops (optional)"
+        },
+        "data_description": {
+          "virtual_stop_value": "Written once when writing is switched off or stops because of missing room data, so the controller does not keep using a frozen value. Example EMS-ESP: −1 switches the remote room sensor off – check your controller's documentation. Leave empty to write nothing.",
+          "virtual_target": "The controller's room temperature input, e.g. the remote room temperature of EMS-ESP.",
+          "virtual_rooms": "Median of these rooms; values above the limit or more than 2 K above the median are dropped."
         }
       },
       "baseline": {
@@ -321,7 +401,11 @@
     },
     "virtual_stale": {
       "title": "Virtual room temperature not written",
-      "description": "There were not enough plausible room values for more than 30 minutes, so nothing was written to the heating controller. Check the room sensors."
+      "description": "For more than 2 hours no plausible room sensor reported, so nothing was written and the stop value (if configured) was sent. Check the room sensors."
+    },
+    "virtual_write_failed": {
+      "title": "Writing the virtual room temperature failed",
+      "description": "Writing to {entity} failed: {error}. Check the entity and the connection to your controller. The integration keeps trying every 5 minutes."
     }
   }
 }

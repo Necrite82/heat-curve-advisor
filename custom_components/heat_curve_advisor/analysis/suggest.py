@@ -23,6 +23,8 @@ class EntityInfo:
     unit: str | None
     state_class: str | None
     area: str | None = None
+    value: float | None = None  # current state in °C (for room suggestions)
+    entity_category: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,10 +109,19 @@ PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
 NOT_A_ROOM = re.compile(
     r"outdoor|outside|aussen|außen|flow|vorlauf|return|rucklauf|rücklauf|boiler|"
     r"dhw|warmwasser|heatpump|waermepumpe|wärmepumpe|thermostat_|cpu|battery|"
-    r"akku|fridge|kuhl|kühl|freezer|weather|wetter|forecast|dewpoint|taupunkt",
+    r"akku|fridge|kuhl|kühl|freezer|weather|wetter|forecast|dewpoint|taupunkt|"
+    # appliances and heat sources
+    r"probe|food|oven|backofen|herd|grill|kaminofen|stove|sauna|pool|"
+    # derived values (rate of change, trends) instead of temperatures
+    r"change|anderung|änderung|aenderung|_rate|rate_|trend|derivative|"
+    # device-internal temperatures
+    r"device_temp|devicetemp|internal|intern_|chip|board|esp32|esphome_|shelly|router|_nas|nas_|"
+    r"inverter|wechselrichter|_ups|ups_|printer|drucker",
     re.IGNORECASE,
 )
 CALIBRATED = re.compile(r"kalibriert|calibrated|offset", re.IGNORECASE)
+# A room this cold during the heating season is most likely not heated.
+UNHEATED_BELOW = 16.0
 
 
 def _eligible(kind: str, e: EntityInfo) -> bool:
@@ -152,17 +163,39 @@ def is_clear(candidates: list[tuple[str, int]], margin: int = 20) -> bool:
     return candidates[0][1] - candidates[1][1] >= margin
 
 
+def _norm(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
 def suggest_rooms(entities: list[EntityInfo]) -> list[str]:
-    """Temperature sensors that look like room sensors (one per area)."""
-    per_area: dict[str, EntityInfo] = {}
-    for e in entities:
-        if not _eligible("temp", e) or e.area is None:
+    """Temperature sensors that look like heated-room sensors (one per room).
+
+    Skips heat sources, derived values, device temperatures, diagnostic
+    entities and rooms below 16 °C (unheated). A calibrated sensor without
+    an area is matched to the area whose id appears in its entity id and
+    then preferred over the raw sensor of that area.
+    """
+    candidates = [
+        e
+        for e in entities
+        if _eligible("temp", e)
+        and e.entity_category is None
+        and not NOT_A_ROOM.search(f"{e.entity_id} {e.name}")
+        and not (e.value is not None and e.value < UNHEATED_BELOW)
+    ]
+    areas = {e.area for e in candidates if e.area}
+    per_room: dict[str, EntityInfo] = {}
+    for e in candidates:
+        room = e.area
+        if room is None and CALIBRATED.search(e.entity_id):
+            ident = _norm(e.entity_id.split(".", 1)[-1])
+            matches = [a for a in areas if _norm(a) and _norm(a) in ident]
+            room = max(matches, key=len) if matches else e.entity_id
+        if room is None:
             continue
-        if NOT_A_ROOM.search(f"{e.entity_id} {e.name}"):
-            continue
-        current = per_area.get(e.area)
+        current = per_room.get(room)
         if current is None or (
             CALIBRATED.search(e.entity_id) and not CALIBRATED.search(current.entity_id)
         ):
-            per_area[e.area] = e
-    return sorted(e.entity_id for e in per_area.values())
+            per_room[room] = e
+    return sorted(e.entity_id for e in per_room.values())
