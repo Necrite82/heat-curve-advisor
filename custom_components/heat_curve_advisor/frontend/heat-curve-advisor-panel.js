@@ -523,4 +523,5 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   }
 }
 
-customElements.define("heat-curve-advisor-panel", HeatCurveAdvisorPanel);
+// After an update an open browser tab may load the new file next to the old one.
+if (!customElements.get("heat-curve-advisor-panel")) customElements.define("heat-curve-advisor-panel", HeatCurveAdvisorPanel);
