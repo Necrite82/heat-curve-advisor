@@ -46,9 +46,14 @@ class AnalysisResult:
     notes: list[str] = field(default_factory=list)
     # (outdoor, flow target) of usable heating hours, for the chart
     points: list[tuple[float, float]] = field(default_factory=list)
+    # the same for the hours before the current data window (for comparison)
+    points_before: list[tuple[float, float]] = field(default_factory=list)
     # usable hours since the start of the current data window / needed
     progress_hours: int = 0
     progress_needed: int = MIN_HOURS_AFTER_CHANGE
+    # settling period after a curve change (no data counted during it)
+    settle_start: datetime | None = None
+    settle_until: datetime | None = None
 
 
 def chart_points(hours: list[HourRecord]) -> list[tuple[float, float]]:
@@ -88,9 +93,11 @@ def run_analysis(
     used_from = data_from
     collecting = False
     window_start = data_from
+    settle_start = settle_until = None
     if last_change is not None:
         settle = timedelta(days=WAIT_DAYS.get(config.emitter, 3))
         start = last_change + settle
+        settle_start, settle_until = last_change, start
         window_start = start if data_from is None else max(start, data_from)
         after = [h for h in used if h.start >= start]
         usable = sum(1 for h in after if not exclusion_reason(h))
@@ -136,5 +143,10 @@ def run_analysis(
         hours_used_from=used_from,
         notes=notes,
         points=chart_points(used),
+        points_before=chart_points(
+            [h for h in hours if window_start is not None and h.start < window_start]
+        ),
         progress_hours=progress,
+        settle_start=settle_start,
+        settle_until=settle_until,
     )

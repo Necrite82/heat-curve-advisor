@@ -13,6 +13,11 @@ const TXT = {
     autoOffSub: "Es wird nichts geschrieben, bis du den Schalter wieder einschaltest.",
     learning: "Lernphase",
     learnTitle: "Ich sammle noch Daten",
+    settleTitle: "Deine Räume pendeln sich auf deine Änderung ein",
+    phaseSettle: "Räume pendeln sich ein bis {d}",
+    phaseCollect: "Daten sammeln: {h} von {n} Stunden",
+    eta: "Erste Empfehlung voraussichtlich ab {d}",
+    settleHint: "Nach deiner Änderung an der Heizkurve brauchen Wände und Räume etwa {n} Tage, bis sie sich auf die neue Vorlauftemperatur eingependelt haben. Der Assistent ändert dabei nichts – er wartet nur ab und wertet diese Zeit nicht aus. Danach sammelt er {h} verwertbare Stunden; Warmwasser- und Abtau-Stunden zählen nicht.",
     learnSince: "seit {d}",
     hoursOf: "{h} von {n} Stunden",
     learnHint: "Nach einer Änderung wartet der Assistent, bis genug Stunden mit der neuen Einstellung vorliegen. Kalte Nächte helfen.",
@@ -47,7 +52,7 @@ const TXT = {
     pressed: "Gemerkt. Die Beobachtung beginnt.",
     curve: "Deine Heizkurve",
     now: "Außen {t} °C · Vorlauf-Soll {v} °C",
-    set: "eingestellt", measured: "gemessen", whatIf: "Was wäre wenn", maxFlow: "max. Vorlauf",
+    set: "eingestellt", measured: "gemessen", before: "vor der Änderung", whatIf: "Was wäre wenn", maxFlow: "max. Vorlauf",
     whatIfIdle: "Ziehe an den Reglern: Die gestrichelte Linie zeigt, was eine Änderung bewirken würde – an der Heizung ändert sich dadurch nichts.",
     whatIfText: "Was wäre wenn: Vorlauf bei −10 °C {c} K, bei +5 °C {w} K, Stromkosten ≈ {p} %. Nur eine Vorschau.",
     reset: "Zurücksetzen",
@@ -72,6 +77,11 @@ const TXT = {
     autoOffSub: "Nothing is written until you switch it on again.",
     learning: "Learning",
     learnTitle: "Still collecting data",
+    settleTitle: "Your rooms are settling after your change",
+    phaseSettle: "Rooms settling until {d}",
+    phaseCollect: "Collecting data: {h} of {n} hours",
+    eta: "First recommendation expected from {d}",
+    settleHint: "After you changed the heating curve, walls and rooms need about {n} days to settle at the new flow temperature. The advisor changes nothing meanwhile – it only waits and does not analyse this time. Then it collects {h} usable hours; hot water and defrost hours do not count.",
     learnSince: "since {d}",
     hoursOf: "{h} of {n} hours",
     learnHint: "After a change the advisor waits until there are enough hours with the new setting. Cold nights help.",
@@ -104,7 +114,7 @@ const TXT = {
     pressed: "Noted. Observation starts now.",
     curve: "Your heating curve",
     now: "Outdoor {t} °C · flow target {v} °C",
-    set: "set", measured: "measured", whatIf: "What if", maxFlow: "max. flow",
+    set: "set", measured: "measured", before: "before the change", whatIf: "What if", maxFlow: "max. flow",
     whatIfIdle: "Move the sliders: the dashed line shows what a change would do – your heating is not changed.",
     whatIfText: "What if: flow at −10 °C {c} K, at +5 °C {w} K, electricity ≈ {p} %. Preview only.",
     reset: "Reset",
@@ -127,6 +137,17 @@ const MODELS = {
   viessmann: (t, p) => { const d = t - p.room_set; return p.room_set + p.level - p.slope * d * (1.4347 + 0.021 * d + 247.9e-6 * d * d); },
   vaillant: (t, p) => p.room_set + p.curve * 1.5 * (p.room_set - t),
   points: (t, p) => { const x = Math.min(Math.max(t, p.t_cold), p.t_warm); return p.vl_cold + (x - p.t_cold) / (p.t_warm - p.t_cold) * (p.vl_warm - p.vl_cold); },
+};
+
+// Average the flow target per half degree outdoor temperature. Controllers
+// often report whole degrees, which would otherwise draw step-like rows.
+const binned = (pts) => {
+  const m = new Map();
+  for (const [t, v] of pts || []) {
+    const k = Math.round(t * 2) / 2, b = m.get(k) || { s: 0, n: 0 };
+    b.s += v; b.n += 1; m.set(k, b);
+  }
+  return [...m.entries()].map(([t, b]) => ({ t, v: b.s / b.n, n: b.n })).sort((a, b) => a.t - b.t);
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -161,7 +182,15 @@ details{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}summary
 ul{margin:6px 0;padding-left:20px}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--warm);color:#fff;font-family:inherit;font-weight:600;font-size:14px;cursor:pointer;margin:12px 8px 0 0}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
-.ring{display:flex;align-items:center;gap:14px;margin:12px 0}.ring svg{width:64px;height:64px;flex:none}
+.prog{margin:14px 0 6px}.pct{font-size:clamp(34px,4vw,44px);font-weight:700;line-height:1}
+.track{display:flex;gap:4px;height:14px;margin:10px 0 12px}
+.seg{position:relative;border-radius:7px;background:var(--line);overflow:hidden}
+.seg i{position:absolute;inset:0 auto 0 0;border-radius:7px;transition:width .6s ease}
+.seg.a i{background:var(--amber)}.seg.b i{background:var(--cool)}
+.phase{display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:3px 0}
+.phase b{white-space:nowrap}.phase .k{display:flex;align-items:center;gap:8px}
+.phase .sw{width:10px;height:10px;border-radius:3px;flex:none}
+@media(prefers-reduced-motion:reduce){.seg i{transition:none}}
 .mute{color:var(--mute);font-size:14px}
 .fig{position:relative;height:clamp(280px,36vw,420px)}.fig svg{position:absolute;inset:0;width:100%;height:100%}
 svg text{font:13px sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--card);stroke-width:4px}
@@ -240,12 +269,31 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const t = this.t, r = e.recommendation || { status: "insufficient_data" }, b = e.building, p = e.progress;
     const pname = (k) => t.params[k] || k;
     if (r.status === "insufficient_data" || (r.status === "observing" && p.hours < p.needed)) {
-      const done = Math.min(1, p.hours / p.needed), c = 2 * Math.PI * 26;
+      const lang = this._hass.language;
+      const fmt = (d) => new Date(d).toLocaleString(lang, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      const now = Date.now(), H = 3.6e6;
+      const s0 = p.settle_start ? Date.parse(p.settle_start) : null, s1 = p.settle_until ? Date.parse(p.settle_until) : null;
+      const settleH = s0 && s1 ? (s1 - s0) / H : 0;
+      const doneSettleH = settleH ? Math.max(0, Math.min(settleH, (now - s0) / H)) : 0;
+      const inSettle = settleH && now < s1;
+      const collected = Math.min(p.hours, p.needed);
+      const total = settleH + p.needed, done = doneSettleH + collected;
+      const pct = Math.round((done / total) * 100);
+      const pSettle = settleH ? Math.round((doneSettleH / settleH) * 100) : 100;
+      const pCollect = Math.round((collected / p.needed) * 100);
+      const etaMs = inSettle ? s1 + p.needed * H : now + (p.needed - collected) * H;
+      const days = Math.round(settleH / 24) || 2;
+      const seg = (cls, share, part) => `<div class="seg ${cls}" style="flex:${share}"><i style="width:${part}%"></i></div>`;
       const since = p.last_change || p.data_from;
-      const sinceTxt = since ? fill(t.learnSince, { d: new Date(since).toLocaleString(this._hass.language, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) }) : "";
-      return `<span class="tag wait">${esc(t.learning)}</span><h2>${esc(t.learnTitle)} ${esc(sinceTxt)}</h2>
-        <div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="var(--line)" stroke-width="8"/><circle cx="32" cy="32" r="26" fill="none" stroke="var(--cool)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c * done} ${c}" transform="rotate(-90 32 32)"/></svg>
-        <div><b>${esc(fill(t.hoursOf, { h: Math.min(p.hours, p.needed), n: p.needed }))}</b><div class="mute">${esc(t.learnHint)}</div></div></div>
+      const title = inSettle ? t.settleTitle : `${t.learnTitle} ${since ? fill(t.learnSince, { d: fmt(since) }) : ""}`;
+      return `<span class="tag wait">${esc(t.learning)}</span><h2>${esc(title)}</h2>
+        <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span class="pct">${pct} %</span>
+          <div class="track">${settleH ? seg("a", settleH, pSettle) : ""}${seg("b", p.needed, pCollect)}</div>
+          ${settleH ? `<div class="phase"><span class="k"><i class="sw" style="background:var(--amber)"></i>${esc(fill(t.phaseSettle, { d: fmt(s1) }))}</span><b>${pSettle} %</b></div>` : ""}
+          <div class="phase"><span class="k"><i class="sw" style="background:var(--cool)"></i>${esc(fill(t.phaseCollect, { h: collected, n: p.needed }))}</span><b>${pCollect} %</b></div>
+        </div>
+        <p class="mute">${esc(fill(t.eta, { d: fmt(etaMs) }))}</p>
+        <details><summary>${esc(t.why)}</summary><p>${esc(settleH ? fill(t.settleHint, { n: days, h: p.needed }) : t.learnHint)}</p></details>
         ${b ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
     }
     if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(t.observingText)}</p>`;
@@ -276,7 +324,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       <div class="grid"><section class="card" id="rec">${this._rec(e)}</section>
       <section class="card"><div class="head"><strong>${esc(t.curve)}</strong><span class="mute" id="nowT"></span></div>
         <div class="fig"><svg id="chart" role="img" aria-label="${esc(t.curve)}"></svg></div>
-        <div class="legend"><span><i style="background:var(--warm)"></i>${esc(t.set)}</span><span><i style="background:var(--cool)"></i>${esc(t.measured)}</span>${e.curve.model ? `<span><i style="background:var(--ink)"></i>${esc(t.whatIf)}</span>` : ""}<span><i style="background:var(--mute)"></i>${esc(t.maxFlow)}</span></div>
+        <div class="legend"><span><i style="background:var(--warm)"></i>${esc(t.set)}</span><span><i style="background:var(--cool)"></i>${esc(t.measured)}</span>${(e.curve.points_before || []).length ? `<span><i style="background:var(--mute)"></i>${esc(t.before)}</span>` : ""}${e.curve.model ? `<span><i style="background:var(--ink)"></i>${esc(t.whatIf)}</span>` : ""}<span><i style="background:var(--mute)"></i>${esc(t.maxFlow)}</span></div>
         ${e.curve.model ? `<div class="ctl">${sliders}</div><div class="mute" id="whatT"></div><button class="btn ghost" id="reset">${esc(t.reset)}</button>` : `<p class="mute">${esc(t.noModel)}</p>`}
       </section></div>
       <h3>${esc(t.rooms)}</h3><div class="rooms" id="rooms"></div>
@@ -359,7 +407,9 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     for (let v = x0; v <= x1; v += step) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--line)"/><text x="${X(v)}" y="${H - 12}" text-anchor="middle">${v} °C</text>`;
     for (let v = 30; v <= 70; v += 10) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}°</text>`;
     if (e.curve.max_flow) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(max)}" y2="${Y(max)}" stroke="var(--mute)" stroke-dasharray="3 4"/><text x="${W - m.r - 4}" y="${Y(max) - 6}" text-anchor="end">${esc(t.maxFlow)} ${this.num(max, 0)} °C</text>`;
-    g += (e.curve.points || []).map(([a, b]) => `<circle cx="${X(a).toFixed(1)}" cy="${Y(b).toFixed(1)}" r="2.5" fill="var(--cool)" opacity=".45"/>`).join("");
+    const dots = (pts, color, op) => binned(pts).map((p) => `<circle cx="${X(p.t).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${(2.5 + Math.min(4, Math.sqrt(p.n) / 2)).toFixed(1)}" fill="${color}" opacity="${op}"/>`).join("");
+    g += dots(e.curve.points_before, "var(--mute)", 0.35);
+    g += dots(e.curve.points, "var(--cool)", 0.75);
     const ms = e.curve.measured;
     if (ms) g += `<path d="M${X(ms.x_min)},${Y(ms.intercept + ms.slope * ms.x_min)}L${X(ms.x_max)},${Y(ms.intercept + ms.slope * ms.x_max)}" stroke="var(--cool)" stroke-width="3" stroke-linecap="round"/>`;
     if (fn) {

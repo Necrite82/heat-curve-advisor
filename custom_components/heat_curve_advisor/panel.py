@@ -163,6 +163,7 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
                 "x_max": _r(curve.fit.x_max, 1),
             },
             "points": res.points if res else [],
+            "points_before": res.points_before if res else [],
         },
         "recommendation": None
         if rec is None
@@ -182,6 +183,8 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "needed": res.progress_needed if res else 72,
             "last_change": coordinator.last_change.isoformat() if coordinator.last_change else None,
             "data_from": conf.get(CONF_DATA_FROM),
+            "settle_start": res.settle_start.isoformat() if res and res.settle_start else None,
+            "settle_until": res.settle_until.isoformat() if res and res.settle_until else None,
         },
         "rooms": rooms,
         "building": None
