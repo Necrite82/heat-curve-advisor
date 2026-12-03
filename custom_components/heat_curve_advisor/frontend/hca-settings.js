@@ -135,7 +135,10 @@ export const SETTINGS_CSS = `
 .sx .err{color:#d32f2f;font-size:13px;font-weight:600;margin-top:4px}
 .sx .f.has-err input,.sx .f.has-err select{border-color:#d32f2f}
 .sx .list{display:flex;flex-direction:column;gap:8px}
-.sx .row{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px 92px auto;gap:8px;align-items:center}
+.sx .row{display:grid;grid-template-columns:minmax(0,1fr) 96px 80px 96px 112px;gap:8px;align-items:center}
+.sx .row>:nth-child(n+2){text-align:center;justify-self:stretch}
+.sx .row>:last-child{justify-self:end}
+.sx .row.head>:last-child{visibility:hidden}
 .sx .row.head{font-size:13px;color:var(--mute);font-weight:600}
 .sx .chip{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
 .sx .addrow{display:flex;gap:8px;margin-top:6px}.sx .addrow input{flex:1}
@@ -145,7 +148,7 @@ export const SETTINGS_CSS = `
 .sx .stat{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
 .sx .savebar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}
 .sx .savebar .msg{flex:1;font-size:14px}
-@media(max-width:700px){.sx .f{grid-template-columns:minmax(0,1fr)}.sx .row{grid-template-columns:minmax(0,1fr) 70px 70px 60px auto}}
+@media(max-width:700px){.sx .f{grid-template-columns:minmax(0,1fr)}.sx .row{grid-template-columns:minmax(0,1fr) 72px 60px 64px 92px}}
 `;
 
 export class HcaSettings {
@@ -191,7 +194,7 @@ export class HcaSettings {
       return `<div class="row"><div><b>${esc(r.name)}</b><div class="h">${esc(id)}${e ? ` · ${esc(e.state)} ${esc(e.unit || "")}` : ""}</div>${this.errors[`rooms.${id}`] ? `<div class="err">${esc(t.err[this.errors[`rooms.${id}`]])}</div>` : ""}</div>
         <input type="number" data-room="${esc(id)}" data-f="target" value="${r.target ?? 21}" min="10" max="28" step="0.5">
         <select data-room="${esc(id)}" data-f="weight">${[0, 1, 2, 3].map((w) => `<option ${Number(r.weight ?? 1) === w ? "selected" : ""}>${w}</option>`).join("")}</select>
-        <label style="text-align:center"><input type="checkbox" data-room="${esc(id)}" data-f="extra_heat" ${r.extra_heat ? "checked" : ""}></label>
+        <label style="display:flex;justify-content:center"><input type="checkbox" data-room="${esc(id)}" data-f="extra_heat" ${r.extra_heat ? "checked" : ""}></label>
         <button class="btn ghost small" data-delroom="${esc(id)}">${esc(t.remove)}</button></div>`; }).join("");
     const flags = (d.flag_entities || []).map((id, i) => { const e = this.ent(id); return `<div class="chip"><span>${esc(e ? e.name : id)} <span class="h">${esc(id)} · ${esc(e ? e.state : t.notFound)}</span></span><button class="btn ghost small" data-delflag="${i}">${esc(t.remove)}</button></div>`; }).join("");
     const vset = new Set(d.virtual_rooms || []);
@@ -220,7 +223,7 @@ export class HcaSettings {
         ${this.field("flags", t.flags, t.flags_h, `<div class="list">${flags}</div><div class="addrow"><input type="text" list="dl_flag" id="newflag" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addflag">${esc(t.add)}</button></div>`)}
       </section>
       <section><h3>${esc(t.s_rooms)}</h3><p class="si">${esc(t.s_rooms_i)}</p>
-        <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span></span></div>${rooms}</div>
+        <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span class="btn ghost small">${esc(t.remove)}</span></div>${rooms}</div>
         <div class="h">${esc(t.weight_h)}</div>${this.errors.rooms ? `<div class="err">${esc(t.err[this.errors.rooms])}</div>` : ""}
         <div class="addrow"><input type="text" list="dl_temperature" id="newroom" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addroom">${esc(t.add)}</button></div>
       </section>

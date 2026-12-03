@@ -190,6 +190,8 @@ details{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}summary
 ul{margin:6px 0;padding-left:20px}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--warm);color:#fff;font-family:inherit;font-weight:600;font-size:14px;cursor:pointer;margin:12px 8px 0 0}
 .btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.btn:disabled,.bar button:disabled{opacity:.4;cursor:default;filter:grayscale(.6)}
+.btn:focus-visible,.bar button:focus-visible{outline:2px solid var(--primary-color,#03a9f4);outline-offset:2px}
 .prog{margin:14px 0 6px}.pct{font-size:clamp(34px,4vw,44px);font-weight:700;line-height:1}
 .track{display:flex;gap:4px;height:14px;margin:10px 0 12px}
 .seg{position:relative;border-radius:7px;background:var(--line);overflow:hidden}
