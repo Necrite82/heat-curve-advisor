@@ -40,6 +40,7 @@ Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzei
 
 - Sensoren: Gebäude-Wärmeverlust, Heizgrenze, Heizlast bei −10/−15/−20 °C, gemessene Kurvensteigung und Vorlauf bei 0 °C, Außentemperatur bei Erreichen des max. Vorlaufs, Engpassraum, Empfehlung (mit Parametern alt/neu, Begründung und Kostenwirkung), Datenstunden
 - **Seite „Heizkurven-Assistent“ in der Seitenleiste**: Modus (nur Beratung / schreibt selbst), Empfehlung mit alt → neu und Begründung, interaktive Heizkurve mit „Was wäre wenn“-Reglern, Räume und Hauswerte
+- **Reiter „Einstellungen“ auf der Seite** (Admins): jede Einstellung ausführlich erklärt, Entitätssuche, Prüfung vor dem Speichern; Status und Sicherungen der Automatik sichtbar
 - Kurvenänderungen werden automatisch erkannt; kurzzeitige Anhebungen durch Automationen (z. B. PV-Überschuss) werden erkannt und nicht ausgewertet. Optionales Startdatum für verwertbare Daten.
 - Buttons: „Ich habe die Heizkurve geändert“ (startet Beobachtungsphase), „Jetzt neu berechnen“
 - Optional virtueller Raumfühler; Schreiben in die Regelung nur nach ausdrücklichem Einschalten mit Risiko-Bestätigung, plus Schalter zum sofortigen Stoppen

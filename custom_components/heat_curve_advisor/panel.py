@@ -31,6 +31,7 @@ from .const import (
     CONF_ROOMS,
     DOMAIN,
 )
+from .settings import ws_config, ws_update
 
 PANEL_URL = "heat-curve-advisor"
 STATIC_URL = "/heat_curve_advisor_static"
@@ -43,6 +44,8 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
     state = hass.data.setdefault(DATA_KEY, {"static": False, "panel": False})
     if not state["static"]:
         websocket_api.async_register_command(hass, ws_data)
+        websocket_api.async_register_command(hass, ws_config)
+        websocket_api.async_register_command(hass, ws_update)
         state["static"] = True
     # Without web server or frontend (e.g. minimal test setups) there is no
     # sidebar; the sensors work regardless.
@@ -139,6 +142,14 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "write_configured": bool(manager and manager.target),
             "writing": bool(manager and manager.target and manager.write_enabled),
             "switch": _entity_id(hass, "switch", entry, "virtual_write"),
+            # status of the virtual room sensor (safety rules B1-B3)
+            "virtual_value": manager.value if manager else None,
+            "virtual_reported": manager.updated.isoformat()
+            if manager and manager.updated
+            else None,
+            "last_written": manager.last_written if manager else None,
+            "target": manager.target if manager else None,
+            "stop_value": manager.stop_value if manager else None,
         },
         "entities": {
             "outdoor": conf.get(CONF_OUTDOOR_DAMPED) or conf.get(CONF_OUTDOOR),

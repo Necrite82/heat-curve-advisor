@@ -1,0 +1,303 @@
+"""Settings editing from the sidebar page (admin only).
+
+The page reads the configuration with "heat_curve_advisor/config" and saves
+with "heat_curve_advisor/update". Saving validates everything and stores the
+complete configuration as options (like the options flow), which reloads the
+entry. Writing to the heating controller still requires the explicit risk
+acceptance.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from homeassistant.components import websocket_api
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+import voluptuous as vol
+
+from .analysis.curves import MODELS
+from .const import (
+    CONF_CURVE_ENTITIES,
+    CONF_CURVE_MODEL,
+    CONF_CURVE_PARAMS,
+    CONF_DATA_FROM,
+    CONF_ELEC_DHW,
+    CONF_ELEC_HEATING,
+    CONF_EMITTER,
+    CONF_FLAG_ENTITIES,
+    CONF_FLOW_ACTUAL,
+    CONF_FLOW_TARGET,
+    CONF_HEAT_DHW,
+    CONF_HEAT_HEATING,
+    CONF_LOOKBACK_DAYS,
+    CONF_MAX_FLOW,
+    CONF_MAX_VALID_ROOM,
+    CONF_NIGHT_END,
+    CONF_NIGHT_START,
+    CONF_OUTDOOR,
+    CONF_OUTDOOR_DAMPED,
+    CONF_RETURN,
+    CONF_ROOM_EXTRA_HEAT,
+    CONF_ROOM_TARGET,
+    CONF_ROOM_WEIGHT,
+    CONF_ROOMS,
+    CONF_VIRTUAL_ACCEPT,
+    CONF_VIRTUAL_ROOMS,
+    CONF_VIRTUAL_STOP_VALUE,
+    CONF_VIRTUAL_TARGET,
+    CONF_VIRTUAL_WRITE,
+    CURVE_FIELDS,
+    CURVE_MODELS,
+    DOMAIN,
+    EMITTERS,
+)
+
+SENSOR_TEMP = (CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN)
+SENSOR_ENERGY = (CONF_HEAT_HEATING, CONF_ELEC_HEATING, CONF_HEAT_DHW, CONF_ELEC_DHW)
+REQUIRED = (CONF_OUTDOOR, CONF_FLOW_TARGET)
+
+
+def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
+    """Candidate entities for the pickers, grouped by kind."""
+    out: dict[str, list[dict[str, Any]]] = {
+        "temperature": [],
+        "energy": [],
+        "flag": [],
+        "number": [],
+    }
+    for state in hass.states.async_all():
+        domain = state.domain
+        attrs = state.attributes
+        item = {
+            "id": state.entity_id,
+            "name": str(attrs.get("friendly_name", state.entity_id)),
+            "state": state.state,
+            "unit": attrs.get("unit_of_measurement"),
+            "statistics": attrs.get("state_class") is not None,
+        }
+        if domain == "sensor" and (
+            attrs.get("device_class") == "temperature"
+            or attrs.get("unit_of_measurement") in ("°C", "°F")
+        ):
+            out["temperature"].append(item)
+        elif domain == "sensor" and (
+            attrs.get("device_class") == "energy"
+            or attrs.get("unit_of_measurement") in ("kWh", "Wh")
+        ):
+            out["energy"].append(item)
+        elif domain in ("binary_sensor", "switch", "input_boolean"):
+            out["flag"].append(item)
+        elif domain in ("number", "input_number"):
+            out["number"].append(item)
+    for items in out.values():
+        items.sort(key=lambda x: x["name"].lower())
+    return out
+
+
+def _curve_info() -> dict[str, Any]:
+    info: dict[str, Any] = {}
+    for key, (adjustable, fixed) in CURVE_FIELDS.items():
+        cls = MODELS.get(key)
+        if cls is None:
+            info[key] = {"adjustable": [], "fixed": []}
+            continue
+        model = cls()
+        info[key] = {
+            "adjustable": [
+                {
+                    "key": k,
+                    "min": model.spec(k).minimum,
+                    "max": model.spec(k).maximum,
+                    "step": model.spec(k).step,
+                    "default": cls.defaults[k],
+                }
+                for k in adjustable
+            ],
+            "fixed": [{"key": k, "default": cls.defaults[k]} for k in fixed],
+        }
+    return info
+
+
+def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Check a complete configuration. Returns (cleaned config, errors by field)."""
+    errors: dict[str, str] = {}
+    out: dict[str, Any] = {}
+
+    def entity(key: str, value: Any, domains: tuple[str, ...]) -> str | None:
+        if value in (None, ""):
+            return None
+        if not isinstance(value, str) or value.split(".", 1)[0] not in domains:
+            errors[key] = "wrong_type"
+            return None
+        if hass.states.get(value) is None:
+            errors[key] = "unknown_entity"
+            return None
+        return value
+
+    def number(
+        key: str, value: Any, low: float, high: float, default: float | None = None
+    ) -> float | None:
+        if value in (None, ""):
+            return default
+        try:
+            v = float(value)
+        except (TypeError, ValueError):
+            errors[key] = "not_a_number"
+            return default
+        if not low <= v <= high:
+            errors[key] = "out_of_range"
+        return v
+
+    for key in SENSOR_TEMP + SENSOR_ENERGY:
+        v = entity(key, conf.get(key), ("sensor",))
+        if v:
+            out[key] = v
+    for key in REQUIRED:
+        if key not in out and key not in errors:
+            errors[key] = "required"
+
+    emitter = conf.get(CONF_EMITTER, "radiators")
+    if emitter not in EMITTERS:
+        errors[CONF_EMITTER] = "invalid"
+    out[CONF_EMITTER] = emitter
+    out[CONF_MAX_FLOW] = number(CONF_MAX_FLOW, conf.get(CONF_MAX_FLOW), 25, 80, 55.0)
+
+    model = conf.get(CONF_CURVE_MODEL, "none")
+    if model not in CURVE_MODELS:
+        errors[CONF_CURVE_MODEL] = "invalid"
+        model = "none"
+    out[CONF_CURVE_MODEL] = model
+    adjustable, fixed = CURVE_FIELDS[model]
+    params_in = conf.get(CONF_CURVE_PARAMS) or {}
+    ents_in = conf.get(CONF_CURVE_ENTITIES) or {}
+    params: dict[str, float] = {}
+    ents: dict[str, str] = {}
+    cls = MODELS.get(model)
+    for key in adjustable + fixed:
+        default = cls.defaults[key] if cls else None
+        if key in adjustable and cls:
+            spec = cls().spec(key)
+            low, high = spec.minimum, spec.maximum
+        else:
+            low, high = -40, 40
+        v = number(f"curve.{key}", params_in.get(key), low, high, default)
+        if v is not None:
+            params[key] = v
+    for key in adjustable:
+        v = entity(f"curve.{key}_entity", ents_in.get(key), ("number", "input_number", "sensor"))
+        if v:
+            ents[key] = v
+    out[CONF_CURVE_PARAMS] = params
+    out[CONF_CURVE_ENTITIES] = ents
+
+    flags = []
+    for i, value in enumerate(conf.get(CONF_FLAG_ENTITIES) or []):
+        v = entity(f"flags.{i}", value, ("binary_sensor", "switch", "input_boolean"))
+        if v:
+            flags.append(v)
+    if flags:
+        out[CONF_FLAG_ENTITIES] = flags
+
+    rooms: dict[str, Any] = {}
+    for entity_id, room in (conf.get(CONF_ROOMS) or {}).items():
+        v = entity(f"rooms.{entity_id}", entity_id, ("sensor",))
+        if not v:
+            continue
+        rooms[v] = {
+            "name": str(room.get("name") or v),
+            CONF_ROOM_TARGET: number(f"rooms.{v}.target", room.get(CONF_ROOM_TARGET), 10, 28, 21.0),
+            CONF_ROOM_WEIGHT: number(f"rooms.{v}.weight", room.get(CONF_ROOM_WEIGHT), 0, 3, 1.0),
+            CONF_ROOM_EXTRA_HEAT: bool(room.get(CONF_ROOM_EXTRA_HEAT)),
+        }
+    if not rooms:
+        errors[CONF_ROOMS] = "required"
+    out[CONF_ROOMS] = rooms
+
+    if conf.get(CONF_DATA_FROM):
+        out[CONF_DATA_FROM] = str(conf[CONF_DATA_FROM])
+    out[CONF_LOOKBACK_DAYS] = number(CONF_LOOKBACK_DAYS, conf.get(CONF_LOOKBACK_DAYS), 14, 365, 60)
+    out[CONF_NIGHT_START] = number(CONF_NIGHT_START, conf.get(CONF_NIGHT_START), 0, 23, 23)
+    out[CONF_NIGHT_END] = number(CONF_NIGHT_END, conf.get(CONF_NIGHT_END), 0, 23, 6)
+    out[CONF_MAX_VALID_ROOM] = number(
+        CONF_MAX_VALID_ROOM, conf.get(CONF_MAX_VALID_ROOM), 20, 30, 24
+    )
+
+    vrooms = [r for r in (conf.get(CONF_VIRTUAL_ROOMS) or []) if r in rooms]
+    if vrooms:
+        out[CONF_VIRTUAL_ROOMS] = vrooms
+    write = bool(conf.get(CONF_VIRTUAL_WRITE))
+    accept = bool(conf.get(CONF_VIRTUAL_ACCEPT))
+    target = entity(CONF_VIRTUAL_TARGET, conf.get(CONF_VIRTUAL_TARGET), ("number", "input_number"))
+    if write and not vrooms:
+        errors[CONF_VIRTUAL_ROOMS] = "required"
+    if write and not target and CONF_VIRTUAL_TARGET not in errors:
+        errors[CONF_VIRTUAL_TARGET] = "required"
+    if write and not accept:
+        errors[CONF_VIRTUAL_ACCEPT] = "accept_required"
+    out[CONF_VIRTUAL_WRITE] = write
+    out[CONF_VIRTUAL_ACCEPT] = accept
+    if target:
+        out[CONF_VIRTUAL_TARGET] = target
+    stop = number(CONF_VIRTUAL_STOP_VALUE, conf.get(CONF_VIRTUAL_STOP_VALUE), -50, 50)
+    if stop is not None:
+        out[CONF_VIRTUAL_STOP_VALUE] = stop
+    return out, errors
+
+
+def _entry(hass: HomeAssistant, entry_id: str):
+    entry = hass.config_entries.async_get_entry(entry_id)
+    if entry is None or entry.domain != DOMAIN or entry.state is not ConfigEntryState.LOADED:
+        return None
+    return entry
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/config", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_config(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Current configuration plus everything the settings page needs."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Entry not loaded")
+        return
+    connection.send_result(
+        msg["id"],
+        {
+            "config": entry.runtime_data.conf,
+            "entities": _entities(hass),
+            "emitters": EMITTERS,
+            "curve_models": CURVE_MODELS,
+            "curve_info": _curve_info(),
+            "baseline_ts": (entry.runtime_data.baseline or {}).get("ts"),
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/update",
+        vol.Required("entry_id"): str,
+        vol.Required("config"): dict,
+    }
+)
+@websocket_api.require_admin
+@callback
+def ws_update(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Validate and save; the entry reloads with the new settings."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Entry not loaded")
+        return
+    conf, errors = validate(hass, msg["config"])
+    if errors:
+        connection.send_result(msg["id"], {"saved": False, "errors": errors})
+        return
+    hass.config_entries.async_update_entry(entry, options=conf)
+    connection.send_result(msg["id"], {"saved": True, "errors": {}})

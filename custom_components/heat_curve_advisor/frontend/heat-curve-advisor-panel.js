@@ -1,6 +1,9 @@
 // Heat Curve Advisor – sidebar panel (no build step, no external libraries).
 // Reads data via the websocket command "heat_curve_advisor/data". The only
 // action is pressing the integration's own "I changed the curve" button.
+// Admins also get a settings tab (hca-settings.js).
+
+import { HcaSettings, SETTINGS_CSS } from "./hca-settings.js";
 
 const TXT = {
   de: {
@@ -66,6 +69,8 @@ const TXT = {
     params: { design: "Auslegung", footpoint: "Fußpunkt", offset: "Anhebung", slope: "Neigung", level: "Niveau", curve: "Heizkurve", room_set: "Raumsoll", vl_cold: "Vorlauf kalt", vl_warm: "Vorlauf warm" },
     none: "Noch kein Heizkurven-Assistent eingerichtet.",
     refresh: "Aktualisieren",
+    tabOverview: "Übersicht",
+    tabSettings: "Einstellungen",
   },
   en: {
     title: "Heat Curve Advisor",
@@ -128,6 +133,8 @@ const TXT = {
     params: { design: "Design temp.", footpoint: "Foot point", offset: "Offset", slope: "Slope", level: "Level", curve: "Curve", room_set: "Room set", vl_cold: "Flow cold", vl_warm: "Flow warm" },
     none: "No Heat Curve Advisor set up yet.",
     refresh: "Refresh",
+    tabOverview: "Overview",
+    tabSettings: "Settings",
   },
 };
 
@@ -158,6 +165,7 @@ const CSS = `
 *{box-sizing:border-box;min-width:0}
 .bar{display:flex;align-items:center;gap:8px;height:var(--header-height,56px);padding:0 8px;border-bottom:1px solid var(--line);background:var(--app-header-background-color,var(--card));color:var(--app-header-text-color,var(--ink))}
 .bar .t{font-size:20px;font-weight:500;flex:1}
+.tabs{display:flex;gap:4px}.tabs button[aria-selected=true]{background:var(--primary-color,#03a9f4);color:#fff;border-color:transparent}
 .bar select,.bar button{font:inherit;font-size:14px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px;cursor:pointer}
 .wrap{max-width:1240px;margin:0 auto;padding:16px max(2vw,12px) 40px}
 .mode{display:flex;align-items:center;gap:12px;border-radius:14px;padding:12px 16px;background:var(--card);border:1px solid var(--line);margin-bottom:16px}
@@ -222,12 +230,13 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     this._idx = 0;
     this._what = null;
     this._msg = "";
+    this._tab = "overview";
   }
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
     if (first) { this._load(); this._timer = setInterval(() => this._load(), 300000); }
-    else this._renderLive();
+    else if (this._tab === "overview") this._renderLive();
   }
   set narrow(n) { this._narrow = n; }
   disconnectedCallback() { clearInterval(this._timer); this._ro?.disconnect(); }
@@ -247,15 +256,29 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const t = this.t, e = this.e;
     const entries = this._data?.entries || [];
     const sel = entries.length > 1 ? `<select id="pick">${entries.map((x, i) => `<option value="${i}" ${i === this._idx ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>` : "";
-    this.shadowRoot.innerHTML = `<style>${CSS}</style>
-      <div class="bar"><ha-menu-button></ha-menu-button><span class="t">${esc(t.title)}</span>${sel}<button id="refresh">${esc(t.refresh)}</button></div>
-      <div class="wrap">${e ? this._body(e) : `<p>${esc(this._data?.error || t.none)}</p>`}</div>`;
+    const admin = !!this._hass.user?.is_admin;
+    if (!admin) this._tab = "overview";
+    const tabs = admin && e ? `<div class="tabs" role="tablist"><button role="tab" id="tabO" aria-selected="${this._tab === "overview"}">${esc(t.tabOverview)}</button><button role="tab" id="tabS" aria-selected="${this._tab === "settings"}">${esc(t.tabSettings)}</button></div>` : "";
+    const content = !e ? `<p>${esc(this._data?.error || t.none)}</p>` : this._tab === "settings" ? `<div id="sx"></div>` : this._body(e);
+    this.shadowRoot.innerHTML = `<style>${CSS}${SETTINGS_CSS}</style>
+      <div class="bar"><ha-menu-button></ha-menu-button><span class="t">${esc(t.title)}</span>${tabs}${sel}<button id="refresh">${esc(t.refresh)}</button></div>
+      <div class="wrap">${content}</div>`;
     const mb = this.shadowRoot.querySelector("ha-menu-button");
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
     this.shadowRoot.getElementById("refresh").onclick = () => this._load();
     const pick = this.shadowRoot.getElementById("pick");
     if (pick) pick.onchange = (ev) => { this._idx = +ev.target.value; this._what = null; this._render(); };
+    const tO = this.shadowRoot.getElementById("tabO"), tS = this.shadowRoot.getElementById("tabS");
+    if (tO) tO.onclick = () => { this._tab = "overview"; this._sig = null; this._render(); };
+    if (tS) tS.onclick = () => { this._tab = "settings"; this._render(); };
     if (!e) return;
+    if (this._tab === "settings") {
+      this._ro?.disconnect();
+      const view = new HcaSettings(this.shadowRoot.getElementById("sx"), this._hass, e.entry_id, () => this._load());
+      view.status = e.mode;
+      view.load().catch((err) => { this.shadowRoot.getElementById("sx").textContent = String(err?.message || err); });
+      return;
+    }
     this._bind(e);
   }
 

@@ -40,6 +40,7 @@ The first useful results need about one to two weeks of heating data (long-term 
 
 - Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
 - **Sidebar page "Heat Curve Advisor"**: mode (advice only / writes automatically), recommendation with old → new values and reasons, interactive heating curve with "what if" sliders, rooms and building figures
+- **Settings tab on the sidebar page** (admins): every setting explained in detail, entity search, validation before saving; automatic-mode status and safeguards shown
 - Curve changes are detected automatically; short-term overrides by automations (e.g. using PV surplus) are recognised and left out of the analysis. Optional start date for usable data.
 - Buttons: "I changed the heating curve" (starts an observation period), "Recalculate now"
 - Optional virtual room sensor; writing it to the controller only after explicit opt-in with risk acceptance, plus a switch to stop immediately

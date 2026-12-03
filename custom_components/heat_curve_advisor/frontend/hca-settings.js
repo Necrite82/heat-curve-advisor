@@ -1,0 +1,304 @@
+// Heat Curve Advisor – settings tab of the sidebar page (admins only).
+// Reads "heat_curve_advisor/config", saves with "heat_curve_advisor/update".
+
+const T = {
+  de: {
+    intro: "Hier stellst du alles ein, was der Assistent zum Auswerten braucht. Jede Einstellung ist erklärt. Gespeichert wird erst mit „Speichern“ – danach startet die Integration mit den neuen Werten neu. An deiner Heizung ändert sich dadurch nichts (Ausnahme: Automatik, siehe unten).",
+    save: "Speichern", discard: "Verwerfen", unsaved: "Ungespeicherte Änderungen", saved: "Gespeichert. Die Integration startet mit den neuen Einstellungen neu.", errorsFound: "Bitte die markierten Felder prüfen.",
+    none: "– nicht verwendet –", current: "Aktuell", stats: "mit Langzeitstatistik", noStats: "ohne Langzeitstatistik – kann nicht ausgewertet werden", notFound: "Entität nicht gefunden",
+    pick: "Entität suchen (Name oder ID eintippen)", add: "Hinzufügen", remove: "Entfernen",
+    s_general: "1 · Außentemperatur und Startdatum",
+    s_general_i: "Die Heizkurve hängt von der Außentemperatur ab. Wähle den Fühler, mit dem deine Wärmepumpe regelt – nicht einen beliebigen Wetterdienst.",
+    outdoor: "Außentemperatur", outdoor_h: "Der Außenfühler der Wärmepumpe bzw. des Reglers. Pflichtfeld.",
+    outdoor_damped: "Gedämpfte Außentemperatur (optional)", outdoor_damped_h: "Viele Regler rechnen mit einer über Stunden gemittelten Außentemperatur (Buderus/EMS-ESP: „gedämpfte Außentemperatur“). Gibt es sie, wähle sie – die Kurve wird dann genauer.",
+    data_from: "Daten verwenden ab (optional)", data_from_h: "Ältere Daten werden für Kurve und Räume ignoriert. Sinnvoll, wenn du vor Kurzem die Heizkurve geändert, eine Nachtabsenkung abgeschaltet oder Raumfühler getauscht hast. Leer = alle Daten.",
+    s_circuit: "2 · Heizkreis",
+    s_circuit_i: "Angaben zu deinem Heizkreis. Sie bestimmen, wie vorsichtig der Assistent empfiehlt.",
+    emitter: "Wärmeübergabe", emitter_h: "Fußbodenheizung reagiert über Tage, Heizkörper über Stunden. Bei Fußbodenheizung wartet der Assistent länger und schlägt kleinere Schritte vor.",
+    emitters: { radiators: "Heizkörper", underfloor: "Fußboden-/Wandheizung", mixed: "Gemischt", fan_coils: "Gebläsekonvektoren / Heizkörper mit Lüftern" },
+    flow_target: "Vorlauftemperatur Soll", flow_target_h: "Die Temperatur, die der Regler anfordert (oft „Soll“, „berechnet“ oder „target“). Nicht die gemessene! Pflichtfeld.",
+    flow_actual: "Vorlauftemperatur Ist (optional)", flow_actual_h: "Gemessener Vorlauf. Wird für Plausibilitätsprüfungen genutzt.",
+    return_temp: "Rücklauftemperatur (optional)", return_temp_h: "Gemessener Rücklauf. Daraus ergibt sich die Spreizung.",
+    max_flow: "Maximale Vorlauftemperatur (°C)", max_flow_h: "Wie am Regler eingestellt. Empfehlungen gehen nie darüber hinaus.",
+    s_curve: "3 · Heizkurve",
+    s_curve_i: "Damit Empfehlungen in den Begriffen deines Reglers kommen, wähle die Art deiner Heizkurve und trage die aktuellen Werte ein. Gibt es einen Wert als Entität in Home Assistant, wähle sie zusätzlich – dann erkennt der Assistent Änderungen selbst.",
+    curve_model: "Art der Heizkurve",
+    models: { buderus: "Bosch / Buderus (Auslegung, Fußpunkt, Anhebung)", viessmann: "Viessmann (Neigung, Niveau)", vaillant: "Vaillant (Heizkurven-Zahl)", points: "Zwei Punkte (Daikin, Panasonic, andere)", none: "Unbekannt / nicht angeben" },
+    params: {
+      design: ["Auslegungstemperatur (°C)", "Vorlauf bei der kältesten Auslegungs-Außentemperatur."],
+      footpoint: ["Fußpunkt (°C)", "Vorlauf bei etwa 20 °C außen."],
+      offset: ["Anhebung (K)", "Verschiebt die ganze Kurve parallel nach oben oder unten."],
+      t_design: ["Auslegungs-Außentemperatur (°C)", "Kälteste Außentemperatur, für die die Anlage ausgelegt ist (oft −10 bis −16 °C)."],
+      slope: ["Neigung", "Steilheit der Kurve."], level: ["Niveau (K)", "Parallelverschiebung."],
+      room_set: ["Raumsolltemperatur (°C)", "Am Regler eingestellte Wunschtemperatur."], curve: ["Heizkurven-Zahl", "Laut Regler, z. B. 0,6."],
+      vl_cold: ["Vorlauf am kalten Punkt (°C)", ""], vl_warm: ["Vorlauf am warmen Punkt (°C)", ""], t_cold: ["Außentemperatur kalter Punkt (°C)", ""], t_warm: ["Außentemperatur warmer Punkt (°C)", ""],
+    },
+    entityFor: "Entität für diesen Wert (optional)",
+    s_energy: "4 · Energie und Störzeiten",
+    s_energy_i: "Mit der Wärmemenge berechnet der Assistent Wärmeverlust und Heizlast. Am besten ist ein eigener Wärmemengen- oder Stromzähler der Wärmepumpe; interne Werte der Wärmepumpe gehen auch. Ein Hauszähler oder der Hausverbrauch vom Wechselrichter ist für die Wärmepumpe ungeeignet.",
+    heat_heating: "Wärmemenge Heizen", heat_heating_h: "Zählerstand in kWh (steigt nur an). Nötig für Wärmeverlust und Heizlast.",
+    elec_heating: "Strom Heizen (optional)", elec_heating_h: "Zählerstand in kWh. Für spätere Auswertungen der Arbeitszahl.",
+    heat_dhw: "Wärmemenge Warmwasser (optional)", heat_dhw_h: "Zählerstand in kWh. Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
+    elec_dhw: "Strom Warmwasser (optional)", elec_dhw_h: "Zählerstand in kWh.",
+    flags: "Störzeiten (optional)",
+    flags_h: "Ein/Aus-Entitäten, die „an“ sind, wenn die Wärmepumpe gerade NICHT normal heizt. Diese Stunden werden nicht ausgewertet. Typisch sind: Warmwasser laden (suche nach „Laden“, „Warmwasser“, „DHW“), Abtauen (oft „Abtauen“, „Defrost“ oder „4-Wege-Ventil“ – das Ventil schaltet beim Abtauen um), Sperrzeit des Netzbetreibers („EVU“, „Sperre“) und Heizstab („Zusatzheizung“, „Heizstab“). Wenn du unsicher bist, lass das Feld leer – Warmwasser wird über die Wärmemenge trotzdem erkannt.",
+    s_rooms: "5 · Räume",
+    s_rooms_i: "Nur beheizte Räume eintragen. Nimm kalibrierte Fühler, wenn du welche hast. Lass Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen weg. Räume mit Fremdwärme (z. B. Kaminofen) markieren: Sie werden angezeigt, aber nie allein als Maßstab genommen.",
+    room: "Raum", target: "Wunsch °C", weight: "Gewicht", extra: "Fremdwärme",
+    weight_h: "Gewicht: 0 = nur anzeigen, 1 = normal, 2–3 = wichtiger (z. B. Wohnzimmer).",
+    s_analysis: "6 · Auswertung",
+    s_analysis_i: "Feineinstellungen. Die Vorgaben passen für die meisten Häuser.",
+    lookback_days: "Ausgewertete Tage", lookback_days_h: "Wie weit zurück Daten gelesen werden (14–365).",
+    night_start: "Nacht beginnt (Uhr)", night_start_h: "Räume werden nachts ausgewertet, damit Sonne, Kochen und Besuch nicht stören.",
+    night_end: "Nacht endet (Uhr)", night_end_h: "",
+    max_valid_room: "Raumwerte ignorieren über (°C)", max_valid_room_h: "Höhere Werte gelten als Störung (Sonne, Kaminofen) und werden nicht ausgewertet.",
+    s_virtual: "7 · Virtueller Raumfühler und Automatik",
+    s_virtual_i: "Der virtuelle Raumfühler bildet den Median ausgewählter Räume; Ausreißer (z. B. am Kaminofen) werden verworfen. Optional kann er in deine Regelung geschrieben werden („Automatik“) – nur wenn du das ausdrücklich einschaltest.",
+    virtual_rooms: "Räume für den virtuellen Raumfühler",
+    virtual_write: "In die Heizungsregelung schreiben (Automatik)",
+    virtual_target: "Ziel-Entität", virtual_target_h: "Der Raumtemperatur-Eingang deines Reglers, z. B. „Raumtemperatur Fernbedienung“ (EMS-ESP: remotetemp).",
+    virtual_stop_value: "Wert beim Stoppen (optional)", virtual_stop_value_h: "Wird einmal geschrieben, wenn das Schreiben ausgeschaltet wird oder mangels Raumdaten stoppt – damit der Regler nicht mit einem eingefrorenen Wert weiterregelt. EMS-ESP: −1 schaltet den Fernfühler ab (bitte in der Doku deines Reglers prüfen). Leer = nichts schreiben.",
+    virtual_accept: "Ich habe den Warnhinweis gelesen und übernehme das Risiko",
+    warning: "⚠️ Mit der Automatik schreibt der Heizkurven-Assistent Werte in deine Heizungsregelung. Falsche oder fehlende Werte können dazu führen, dass Räume auskühlen oder überheizen, die Anlage häufiger taktet oder Bauteile (z. B. Verdichter, Pumpe, Heizstab) stärker belastet werden. Du aktivierst die Funktion freiwillig, auf eigenes Risiko und ohne Gewähr. Die Entwickler haften nicht für Schäden an Heizung, Gebäude oder sonstigen Komponenten oder für Mehrkosten.",
+    rules: "Eingebaute Sicherungen: Werte nur zwischen 15 und 26 °C · Schreiben höchstens alle 5 Minuten und nur bei Änderung · ein Raumfühler zählt als aktiv, solange er sich meldet (auch mit gleichem Wert) · melden 2 Stunden lang keine plausiblen Räume, wird nicht mehr geschrieben und der „Wert beim Stoppen“ gesendet · jeder Schreibfehler erscheint unter Einstellungen → Reparaturen · Abschalten jederzeit über den Schalter „Virtuelle Raumtemperatur schreiben“.",
+    status: "Status jetzt", st_value: "Virtueller Raumfühler", st_reported: "Letzte Meldung eines Raums", st_written: "Zuletzt geschrieben", st_stop: "Wert beim Stoppen", st_off: "Automatik aus – es wird nichts geschrieben.",
+    s_backup: "8 · Sicherung deiner Heizungseinstellungen",
+    s_backup_i: "Bei der Installation hat der Assistent alle Einstellungen deines Reglers gespeichert (Ausgangswerte). Sie werden nie automatisch überschrieben. Ansehen, neu speichern und wiederherstellen kannst du sie im Einstellungsmenü der Integration – dort mit Vorschau und ausdrücklicher Bestätigung.",
+    backup_ts: "Gespeichert am", open_options: "Zum Einstellungsmenü der Integration",
+    err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", accept_required: "Bitte den Warnhinweis bestätigen" },
+  },
+  en: {
+    intro: "Everything the advisor needs for its analysis, with explanations. Changes are stored only with “Save” – the integration then restarts with the new values. Your heating is not changed (except: automatic mode, see below).",
+    save: "Save", discard: "Discard", unsaved: "Unsaved changes", saved: "Saved. The integration restarts with the new settings.", errorsFound: "Please check the marked fields.",
+    none: "– not used –", current: "Current", stats: "with long-term statistics", noStats: "no long-term statistics – cannot be analysed", notFound: "Entity not found",
+    pick: "Search entity (type name or ID)", add: "Add", remove: "Remove",
+    s_general: "1 · Outdoor temperature and start date",
+    s_general_i: "The heating curve depends on the outdoor temperature. Choose the sensor your heat pump uses – not just any weather service.",
+    outdoor: "Outdoor temperature", outdoor_h: "The outdoor sensor of the heat pump or controller. Required.",
+    outdoor_damped: "Damped outdoor temperature (optional)", outdoor_damped_h: "Many controllers use an outdoor temperature averaged over hours (“damped”). If available, select it.",
+    data_from: "Use data from (optional)", data_from_h: "Older data is ignored for curve and rooms – useful after a curve change, switching off a night set-back or replacing sensors. Empty = all data.",
+    s_circuit: "2 · Heating circuit", s_circuit_i: "These settings decide how carefully the advisor recommends.",
+    emitter: "Heat emitters", emitter_h: "Underfloor heating reacts over days, radiators over hours. With underfloor heating the advisor waits longer and suggests smaller steps.",
+    emitters: { radiators: "Radiators", underfloor: "Underfloor / wall heating", mixed: "Mixed", fan_coils: "Fan coils / radiators with fans" },
+    flow_target: "Flow temperature target", flow_target_h: "The temperature the controller asks for (“target”, “calculated”), not the measured one. Required.",
+    flow_actual: "Flow temperature actual (optional)", flow_actual_h: "Measured flow, used for plausibility checks.",
+    return_temp: "Return temperature (optional)", return_temp_h: "Measured return; gives the flow/return spread.",
+    max_flow: "Maximum flow temperature (°C)", max_flow_h: "As set on the controller. Recommendations never exceed it.",
+    s_curve: "3 · Heating curve", s_curve_i: "Choose your heating curve type and enter the current values, so recommendations use your controller's terms. If a value exists as entity, select it too – changes are then detected automatically.",
+    curve_model: "Heating curve type",
+    models: { buderus: "Bosch / Buderus (design, foot point, offset)", viessmann: "Viessmann (slope, level)", vaillant: "Vaillant (curve number)", points: "Two points (Daikin, Panasonic, others)", none: "Unknown / do not specify" },
+    params: {
+      design: ["Design temperature (°C)", "Flow at the coldest design outdoor temperature."], footpoint: ["Foot point (°C)", "Flow at about 20 °C outdoor."],
+      offset: ["Offset (K)", "Shifts the whole curve up or down."], t_design: ["Design outdoor temperature (°C)", "Coldest outdoor temperature the system is designed for."],
+      slope: ["Slope", "Steepness of the curve."], level: ["Level (K)", "Parallel shift."], room_set: ["Room set temperature (°C)", "Desired temperature set on the controller."],
+      curve: ["Curve number", "As on the controller, e.g. 0.6."], vl_cold: ["Flow at cold point (°C)", ""], vl_warm: ["Flow at warm point (°C)", ""], t_cold: ["Outdoor temp. of cold point (°C)", ""], t_warm: ["Outdoor temp. of warm point (°C)", ""],
+    },
+    entityFor: "Entity for this value (optional)",
+    s_energy: "4 · Energy and disturbances", s_energy_i: "Heat delivered gives heat loss and heat load. A dedicated meter is best, internal values of the heat pump are fine. A whole-house meter or inverter consumption cannot be used.",
+    heat_heating: "Heat delivered – heating", heat_heating_h: "Counter in kWh. Needed for heat loss and heat load.",
+    elec_heating: "Electricity – heating (optional)", elec_heating_h: "Counter in kWh.", heat_dhw: "Heat delivered – hot water (optional)", heat_dhw_h: "Counter in kWh. Hot water hours are left out of the curve analysis.",
+    elec_dhw: "Electricity – hot water (optional)", elec_dhw_h: "Counter in kWh.",
+    flags: "Disturbances (optional)", flags_h: "On/off entities that are “on” while the heat pump is NOT heating normally; those hours are left out. Typical: hot water charging, defrost (often shown as “defrost” or “4-way valve”), grid operator block, backup heater. If unsure, leave empty – hot water is still recognised from the heat counter.",
+    s_rooms: "5 · Rooms", s_rooms_i: "Only heated rooms. Prefer calibrated sensors. Leave out sensors near heat sources and device temperatures. Mark rooms with extra heat (e.g. wood stove): shown, but never the only reference.",
+    room: "Room", target: "Target °C", weight: "Weight", extra: "Extra heat", weight_h: "Weight: 0 = only shown, 1 = normal, 2–3 = more important.",
+    s_analysis: "6 · Analysis", s_analysis_i: "Fine tuning. The defaults suit most houses.",
+    lookback_days: "Days analysed", lookback_days_h: "How far back data is read (14–365).", night_start: "Night starts (hour)", night_start_h: "Rooms are analysed at night so sun, cooking and visitors do not disturb.", night_end: "Night ends (hour)", night_end_h: "",
+    max_valid_room: "Ignore room values above (°C)", max_valid_room_h: "Higher values count as disturbance (sun, stove).",
+    s_virtual: "7 · Virtual room sensor and automatic mode", s_virtual_i: "The virtual room sensor is the median of selected rooms; outliers are dropped. Optionally it can be written to your controller (“automatic”) – only if you explicitly enable it.",
+    virtual_rooms: "Rooms for the virtual room sensor", virtual_write: "Write to the heating controller (automatic)",
+    virtual_target: "Target entity", virtual_target_h: "Your controller's room temperature input, e.g. the remote room temperature (EMS-ESP: remotetemp).",
+    virtual_stop_value: "Value when writing stops (optional)", virtual_stop_value_h: "Written once when writing is switched off or stops for lack of room data, so the controller does not keep a frozen value. EMS-ESP: −1 switches the remote sensor off (check your controller's documentation). Empty = write nothing.",
+    virtual_accept: "I have read the warning and accept the risk",
+    warning: "⚠️ In automatic mode the Heat Curve Advisor writes values into your heating controller. Wrong or missing values can cause rooms to cool down or overheat, more cycling or more stress on components (e.g. compressor, pump, backup heater). You enable this voluntarily, at your own risk and without warranty. The developers are not liable for damage to the heating system, building or other components, or for additional costs.",
+    rules: "Built-in safeguards: values only between 15 and 26 °C · written at most every 5 minutes and only on change · a room sensor counts as alive while it reports (also an unchanged value) · if no plausible room reports for 2 hours, writing stops and the stop value is sent · every write error appears under Settings → Repairs · switch off at any time with “Write virtual room temperature”.",
+    status: "Status now", st_value: "Virtual room sensor", st_reported: "Last room report", st_written: "Last written", st_stop: "Stop value", st_off: "Automatic off – nothing is written.",
+    s_backup: "8 · Backup of your heating settings", s_backup_i: "At installation the advisor saved all settings of your controller (original settings). They are never overwritten automatically. View, renew and restore them in the integration's settings menu – with preview and explicit confirmation.",
+    backup_ts: "Saved on", open_options: "Open the integration's settings menu",
+    err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", accept_required: "Please confirm the warning" },
+  },
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+
+export const SETTINGS_CSS = `
+.sx p.intro{max-width:80ch}
+.sx section{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:14px 0}
+.sx h3{margin:0 0 6px;font-size:18px}
+.sx .si{color:var(--mute);font-size:14px;margin:0 0 12px;max-width:90ch}
+.sx .f{display:grid;grid-template-columns:minmax(0,260px) minmax(0,1fr);gap:4px 18px;padding:10px 0;border-top:1px solid var(--line)}
+.sx .f label{font-weight:600;font-size:14px;padding-top:9px}
+.sx .h{font-size:13px;color:var(--mute);margin-top:4px}
+.sx .cur{font-size:13px;margin-top:4px}.sx .cur.bad{color:var(--warm)}
+.sx input[type=text],.sx input[type=number],.sx input[type=datetime-local],.sx select{width:100%;font:inherit;font-size:16px;padding:9px 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px}
+.sx input[type=checkbox]{width:20px;height:20px;accent-color:var(--warm);vertical-align:middle}
+.sx .err{color:#d32f2f;font-size:13px;font-weight:600;margin-top:4px}
+.sx .f.has-err input,.sx .f.has-err select{border-color:#d32f2f}
+.sx .list{display:flex;flex-direction:column;gap:8px}
+.sx .row{display:grid;grid-template-columns:minmax(0,1fr) 92px 92px 92px auto;gap:8px;align-items:center}
+.sx .row.head{font-size:13px;color:var(--mute);font-weight:600}
+.sx .chip{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
+.sx .addrow{display:flex;gap:8px;margin-top:6px}.sx .addrow input{flex:1}
+.sx .small{font-size:13px;min-height:36px;padding:0 12px;margin:0}
+.sx .warn{border-left:4px solid var(--warm);background:color-mix(in srgb,var(--warm) 8%,transparent);padding:10px 12px;border-radius:8px;font-size:14px;margin:8px 0}
+.sx .rules{font-size:13px;color:var(--mute);margin:8px 0}
+.sx .stat{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
+.sx .savebar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}
+.sx .savebar .msg{flex:1;font-size:14px}
+@media(max-width:700px){.sx .f{grid-template-columns:minmax(0,1fr)}.sx .row{grid-template-columns:minmax(0,1fr) 70px 70px 60px auto}}
+`;
+
+export class HcaSettings {
+  constructor(host, hass, entryId, onSaved) {
+    this.host = host; this.hass = hass; this.entryId = entryId; this.onSaved = onSaved;
+    this.t = T[(hass.language || "en").startsWith("de") ? "de" : "en"];
+    this.cfg = null; this.draft = null; this.errors = {}; this.msg = "";
+  }
+  async load() {
+    this.cfg = await this.hass.callWS({ type: "heat_curve_advisor/config", entry_id: this.entryId });
+    this.draft = clone(this.cfg.config);
+    this.draft.curve_params = this.draft.curve_params || {};
+    this.draft.curve_entities = this.draft.curve_entities || {};
+    this.draft.rooms = this.draft.rooms || {};
+    this.render();
+  }
+  get dirty() { return JSON.stringify(this.draft) !== JSON.stringify(this.cfg.config); }
+  ent(id) { for (const list of Object.values(this.cfg.entities)) { const e = list.find((x) => x.id === id); if (e) return e; } return null; }
+
+  picker(key, kind, value, opt = true) {
+    const t = this.t, e = value ? this.ent(value) : null;
+    const cur = !value ? "" : !e ? `<div class="cur bad">${esc(t.notFound)}</div>` :
+      `<div class="cur ${kind !== "flag" && kind !== "number" && !e.statistics ? "bad" : ""}">${esc(t.current)}: ${esc(e.name)} · ${esc(e.state)} ${esc(e.unit || "")}${kind === "flag" || kind === "number" ? "" : " · " + esc(e.statistics ? t.stats : t.noStats)}</div>`;
+    return `<input type="text" list="dl_${kind}" data-k="${esc(key)}" value="${esc(value || "")}" placeholder="${esc(opt ? t.none : t.pick)}" autocomplete="off">${cur}`;
+  }
+  field(key, label, help, control) {
+    const err = this.errors[key];
+    return `<div class="f ${err ? "has-err" : ""}"><label>${esc(label)}</label><div>${control}${help ? `<div class="h">${esc(help)}</div>` : ""}${err ? `<div class="err">${esc(this.t.err[err] || err)}</div>` : ""}</div></div>`;
+  }
+  num(key, value, min, max, step) { return `<input type="number" data-k="${esc(key)}" data-num="1" value="${value ?? ""}" min="${min}" max="${max}" step="${step}">`; }
+
+  render() {
+    const t = this.t, d = this.draft, c = this.cfg;
+    const dl = Object.entries(c.entities).map(([k, list]) => `<datalist id="dl_${k}">${list.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</datalist>`).join("");
+    const info = c.curve_info[d.curve_model || "none"];
+    const curveFields = [...info.adjustable.map((p) => {
+      const [l, h] = t.params[p.key] || [p.key, ""];
+      return this.field(`curve.${p.key}`, l, h, this.num(`curve_params.${p.key}`, d.curve_params[p.key] ?? p.default, p.min, p.max, p.step)) +
+        this.field(`curve.${p.key}_entity`, t.entityFor, "", this.picker(`curve_entities.${p.key}`, "number", d.curve_entities[p.key]));
+    }), ...info.fixed.map((p) => { const [l, h] = t.params[p.key] || [p.key, ""]; return this.field(`curve.${p.key}`, l, h, this.num(`curve_params.${p.key}`, d.curve_params[p.key] ?? p.default, -40, 40, 0.5)); })].join("");
+    const roomIds = Object.keys(d.rooms);
+    const rooms = roomIds.map((id) => { const r = d.rooms[id], e = this.ent(id);
+      return `<div class="row"><div><b>${esc(r.name)}</b><div class="h">${esc(id)}${e ? ` · ${esc(e.state)} ${esc(e.unit || "")}` : ""}</div>${this.errors[`rooms.${id}`] ? `<div class="err">${esc(t.err[this.errors[`rooms.${id}`]])}</div>` : ""}</div>
+        <input type="number" data-room="${esc(id)}" data-f="target" value="${r.target ?? 21}" min="10" max="28" step="0.5">
+        <select data-room="${esc(id)}" data-f="weight">${[0, 1, 2, 3].map((w) => `<option ${Number(r.weight ?? 1) === w ? "selected" : ""}>${w}</option>`).join("")}</select>
+        <label style="text-align:center"><input type="checkbox" data-room="${esc(id)}" data-f="extra_heat" ${r.extra_heat ? "checked" : ""}></label>
+        <button class="btn ghost small" data-delroom="${esc(id)}">${esc(t.remove)}</button></div>`; }).join("");
+    const flags = (d.flag_entities || []).map((id, i) => { const e = this.ent(id); return `<div class="chip"><span>${esc(e ? e.name : id)} <span class="h">${esc(id)} · ${esc(e ? e.state : t.notFound)}</span></span><button class="btn ghost small" data-delflag="${i}">${esc(t.remove)}</button></div>`; }).join("");
+    const vset = new Set(d.virtual_rooms || []);
+    const m = this.status || {};
+    const dt = (v) => v ? new Date(v).toLocaleString(this.hass.language) : "–";
+    this.host.innerHTML = `<div class="sx">${dl}
+      <p class="intro">${esc(t.intro)}</p>
+      <section><h3>${esc(t.s_general)}</h3><p class="si">${esc(t.s_general_i)}</p>
+        ${this.field("outdoor", t.outdoor, t.outdoor_h, this.picker("outdoor", "temperature", d.outdoor, false))}
+        ${this.field("outdoor_damped", t.outdoor_damped, t.outdoor_damped_h, this.picker("outdoor_damped", "temperature", d.outdoor_damped))}
+        ${this.field("data_from", t.data_from, t.data_from_h, `<input type="datetime-local" data-k="data_from" value="${esc((d.data_from || "").replace(" ", "T").slice(0, 16))}">`)}
+      </section>
+      <section><h3>${esc(t.s_circuit)}</h3><p class="si">${esc(t.s_circuit_i)}</p>
+        ${this.field("emitter", t.emitter, t.emitter_h, `<select data-k="emitter">${c.emitters.map((x) => `<option value="${x}" ${d.emitter === x ? "selected" : ""}>${esc(t.emitters[x] || x)}</option>`).join("")}</select>`)}
+        ${this.field("flow_target", t.flow_target, t.flow_target_h, this.picker("flow_target", "temperature", d.flow_target, false))}
+        ${this.field("flow_actual", t.flow_actual, t.flow_actual_h, this.picker("flow_actual", "temperature", d.flow_actual))}
+        ${this.field("return_temp", t.return_temp, t.return_temp_h, this.picker("return_temp", "temperature", d.return_temp))}
+        ${this.field("max_flow", t.max_flow, t.max_flow_h, this.num("max_flow", d.max_flow, 25, 80, 1))}
+      </section>
+      <section><h3>${esc(t.s_curve)}</h3><p class="si">${esc(t.s_curve_i)}</p>
+        ${this.field("curve_model", t.curve_model, "", `<select data-k="curve_model" data-rerender="1">${c.curve_models.map((x) => `<option value="${x}" ${(d.curve_model || "none") === x ? "selected" : ""}>${esc(t.models[x] || x)}</option>`).join("")}</select>`)}
+        ${curveFields}
+      </section>
+      <section><h3>${esc(t.s_energy)}</h3><p class="si">${esc(t.s_energy_i)}</p>
+        ${["heat_heating", "elec_heating", "heat_dhw", "elec_dhw"].map((k) => this.field(k, t[k], t[k + "_h"], this.picker(k, "energy", d[k]))).join("")}
+        ${this.field("flags", t.flags, t.flags_h, `<div class="list">${flags}</div><div class="addrow"><input type="text" list="dl_flag" id="newflag" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addflag">${esc(t.add)}</button></div>`)}
+      </section>
+      <section><h3>${esc(t.s_rooms)}</h3><p class="si">${esc(t.s_rooms_i)}</p>
+        <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span></span></div>${rooms}</div>
+        <div class="h">${esc(t.weight_h)}</div>${this.errors.rooms ? `<div class="err">${esc(t.err[this.errors.rooms])}</div>` : ""}
+        <div class="addrow"><input type="text" list="dl_temperature" id="newroom" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addroom">${esc(t.add)}</button></div>
+      </section>
+      <section><h3>${esc(t.s_analysis)}</h3><p class="si">${esc(t.s_analysis_i)}</p>
+        ${this.field("lookback_days", t.lookback_days, t.lookback_days_h, this.num("lookback_days", d.lookback_days ?? 60, 14, 365, 1))}
+        ${this.field("night_start", t.night_start, t.night_start_h, this.num("night_start", d.night_start ?? 23, 0, 23, 1))}
+        ${this.field("night_end", t.night_end, t.night_end_h, this.num("night_end", d.night_end ?? 6, 0, 23, 1))}
+        ${this.field("max_valid_room", t.max_valid_room, t.max_valid_room_h, this.num("max_valid_room", d.max_valid_room ?? 24, 20, 30, 0.5))}
+      </section>
+      <section><h3>${esc(t.s_virtual)}</h3><p class="si">${esc(t.s_virtual_i)}</p>
+        ${this.field("virtual_rooms", t.virtual_rooms, "", roomIds.map((id) => `<label style="display:block;padding:4px 0"><input type="checkbox" data-vroom="${esc(id)}" ${vset.has(id) ? "checked" : ""}> ${esc(d.rooms[id].name)}</label>`).join(""))}
+        <div class="warn">${esc(t.warning)}</div>
+        ${this.field("virtual_write", t.virtual_write, "", `<input type="checkbox" data-k="virtual_write" data-bool="1" ${d.virtual_write ? "checked" : ""}>`)}
+        ${this.field("virtual_target", t.virtual_target, t.virtual_target_h, this.picker("virtual_target", "number", d.virtual_target))}
+        ${this.field("virtual_stop_value", t.virtual_stop_value, t.virtual_stop_value_h, this.num("virtual_stop_value", d.virtual_stop_value, -50, 50, 0.5))}
+        ${this.field("virtual_accept_risk", t.virtual_accept, "", `<input type="checkbox" data-k="virtual_accept_risk" data-bool="1" ${d.virtual_accept_risk ? "checked" : ""}>`)}
+        <p class="rules">${esc(t.rules)}</p>
+        <h3 style="font-size:15px;margin-top:10px">${esc(t.status)}</h3>
+        <div class="stat"><span>${esc(t.st_value)}</span><b>${m.virtual_value != null ? esc(m.virtual_value) + " °C" : "–"}</b>
+          <span>${esc(t.st_reported)}</span><b>${esc(dt(m.virtual_reported))}</b>
+          <span>${esc(t.st_written)}</span><b>${m.writing ? (m.last_written != null ? esc(m.last_written) : "–") : esc(t.st_off)}</b>
+          <span>${esc(t.st_stop)}</span><b>${m.stop_value != null ? esc(m.stop_value) : "–"}</b></div>
+      </section>
+      <section><h3>${esc(t.s_backup)}</h3><p class="si">${esc(t.s_backup_i)}</p>
+        <div class="stat"><span>${esc(t.backup_ts)}</span><b>${esc(dt(c.baseline_ts))}</b></div>
+        <a class="btn ghost" href="/config/integrations/integration/heat_curve_advisor">${esc(t.open_options)}</a>
+      </section>
+      <div class="savebar"><span class="msg">${esc(this.msg || (this.dirty ? t.unsaved : ""))}</span>
+        <button class="btn ghost small" id="discard" ${this.dirty ? "" : "disabled"}>${esc(t.discard)}</button>
+        <button class="btn small" id="save" ${this.dirty ? "" : "disabled"}>${esc(t.save)}</button></div>
+    </div>`;
+    this.bind();
+  }
+
+  set(path, value) {
+    const [a, b] = path.split(".");
+    if (b) { this.draft[a] = this.draft[a] || {}; if (value === null) delete this.draft[a][b]; else this.draft[a][b] = value; }
+    else if (value === null) delete this.draft[a]; else this.draft[a] = value;
+  }
+  bind() {
+    const h = this.host, t = this.t;
+    const bar = () => { const d = this.dirty; h.querySelector("#save").disabled = !d; h.querySelector("#discard").disabled = !d; h.querySelector(".savebar .msg").textContent = this.msg || (d ? t.unsaved : ""); };
+    h.querySelectorAll("[data-k]").forEach((el) => {
+      el.addEventListener("change", () => {
+        let v = el.dataset.bool ? el.checked : el.value.trim();
+        if (el.dataset.num) v = v === "" ? null : Number(v);
+        if (!el.dataset.bool && v === "") v = null;
+        if (el.dataset.k === "data_from" && v) v = v.replace("T", " ") + ":00";
+        this.set(el.dataset.k, v); this.msg = "";
+        if (el.dataset.rerender || el.list) this.render(); else bar();
+      });
+    });
+    h.querySelectorAll("[data-room]").forEach((el) => el.addEventListener("change", () => {
+      const r = this.draft.rooms[el.dataset.room], f = el.dataset.f;
+      r[f] = f === "extra_heat" ? el.checked : Number(el.value); this.msg = ""; bar();
+    }));
+    h.querySelectorAll("[data-delroom]").forEach((el) => el.addEventListener("click", () => {
+      delete this.draft.rooms[el.dataset.delroom];
+      this.draft.virtual_rooms = (this.draft.virtual_rooms || []).filter((x) => x !== el.dataset.delroom); this.render();
+    }));
+    h.querySelectorAll("[data-vroom]").forEach((el) => el.addEventListener("change", () => {
+      const s = new Set(this.draft.virtual_rooms || []); el.checked ? s.add(el.dataset.vroom) : s.delete(el.dataset.vroom);
+      this.draft.virtual_rooms = [...s]; bar();
+    }));
+    h.querySelectorAll("[data-delflag]").forEach((el) => el.addEventListener("click", () => {
+      this.draft.flag_entities.splice(Number(el.dataset.delflag), 1); this.render();
+    }));
+    h.querySelector("#addflag").onclick = () => { const v = h.querySelector("#newflag").value.trim(); if (!v) return; this.draft.flag_entities = [...(this.draft.flag_entities || []), v]; this.render(); };
+    h.querySelector("#addroom").onclick = () => {
+      const v = h.querySelector("#newroom").value.trim(); if (!v || this.draft.rooms[v]) return;
+      const e = this.ent(v); this.draft.rooms[v] = { name: e ? e.name : v, target: 21, weight: 1, extra_heat: false }; this.render();
+    };
+    h.querySelector("#discard").onclick = () => { this.draft = clone(this.cfg.config); this.errors = {}; this.msg = ""; this.render(); };
+    h.querySelector("#save").onclick = async () => {
+      const res = await this.hass.callWS({ type: "heat_curve_advisor/update", entry_id: this.entryId, config: this.draft });
+      this.errors = res.errors || {};
+      if (res.saved) { this.msg = t.saved; this.render(); setTimeout(() => this.onSaved?.(), 3000); }
+      else { this.msg = t.errorsFound; this.render(); h.querySelector(".has-err, .err")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+    };
+  }
+}

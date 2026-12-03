@@ -230,3 +230,45 @@ async def test_panel_data_websocket(hass: HomeAssistant, hass_ws_client) -> None
     assert data["entities"]["curve_changed"].startswith("button.")
     assert data["recommendation"]["status"] == "insufficient_data"
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_settings_websocket(hass: HomeAssistant, hass_ws_client) -> None:
+    """Settings page: read config, reject invalid, save valid (entry reloads)."""
+    _states(hass)
+    client = await hass_ws_client(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    await client.send_json(
+        {"id": 1, "type": "heat_curve_advisor/config", "entry_id": entry.entry_id}
+    )
+    msg = await client.receive_json()
+    assert msg["success"]
+    conf = msg["result"]["config"]
+    assert any(e["id"] == "sensor.room_1" for e in msg["result"]["entities"]["temperature"])
+
+    bad = {**conf, "outdoor": None, "virtual_write": True}
+    await client.send_json(
+        {"id": 2, "type": "heat_curve_advisor/update", "entry_id": entry.entry_id, "config": bad}
+    )
+    msg = await client.receive_json()
+    assert msg["result"]["saved"] is False
+    assert msg["result"]["errors"]["outdoor"] == "required"
+    assert msg["result"]["errors"]["virtual_accept_risk"] == "accept_required"
+
+    good = {**conf, "max_flow": 60}
+    good["rooms"] = {
+        **conf["rooms"],
+        "sensor.room_1": {**conf["rooms"]["sensor.room_1"], "target": 20},
+    }
+    await client.send_json(
+        {"id": 3, "type": "heat_curve_advisor/update", "entry_id": entry.entry_id, "config": good}
+    )
+    msg = await client.receive_json()
+    assert msg["result"]["saved"] is True
+    await hass.async_block_till_done()
+    assert entry.options["max_flow"] == 60
+    assert entry.options["rooms"]["sensor.room_1"]["target"] == 20
+    assert await hass.config_entries.async_unload(entry.entry_id)
