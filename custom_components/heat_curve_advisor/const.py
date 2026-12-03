@@ -41,6 +41,12 @@ CONF_VIRTUAL_WRITE: Final = "virtual_write"
 CONF_VIRTUAL_TARGET: Final = "virtual_target"
 CONF_VIRTUAL_ACCEPT: Final = "virtual_accept_risk"
 CONF_VIRTUAL_STOP_VALUE: Final = "virtual_stop_value"
+CONF_COMPRESSOR: Final = "compressor"  # on/off entity of the compressor (cycling)
+CONF_SUN: Final = "sun"  # PV power / irradiance sensor (sunny days)
+CONF_ADVICE: Final = "advice_repairs"  # show advice under Repairs (default on)
+
+# Window for counting compressor starts.
+CYCLING_DAYS: Final = 7
 
 EMITTERS: Final = ["radiators", "underfloor", "mixed", "fan_coils"]
 CURVE_MODELS: Final = ["buderus", "viessmann", "vaillant", "points", "none"]

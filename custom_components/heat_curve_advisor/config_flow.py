@@ -22,6 +22,8 @@ import voluptuous as vol
 from .analysis.curves import MODELS
 from .analysis.suggest import EntityInfo, is_clear, suggest, suggest_rooms
 from .const import (
+    CONF_ADVICE,
+    CONF_COMPRESSOR,
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
@@ -46,6 +48,7 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_SUN,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
     CONF_VIRTUAL_STOP_VALUE,
@@ -76,6 +79,12 @@ FLAG_ENTITIES = selector.EntitySelector(
 )
 PARAM_ENTITY = selector.EntitySelector(
     selector.EntitySelectorConfig(domain=["number", "input_number", "sensor"])
+)
+COMPRESSOR_ENTITY = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=["binary_sensor", "switch", "input_boolean"])
+)
+SUN_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="sensor", device_class=["power", "irradiance", "energy"])
 )
 WRITE_TARGET = selector.EntitySelector(
     selector.EntitySelectorConfig(domain=["number", "input_number"])
@@ -124,7 +133,7 @@ def _entity_infos(hass: HomeAssistant) -> list[EntityInfo]:
     ent_reg = er.async_get(hass)
     dev_reg = dr.async_get(hass)
     infos: list[EntityInfo] = []
-    for state in hass.states.async_all("sensor"):
+    for state in hass.states.async_all(("sensor", "binary_sensor")):
         entry = ent_reg.async_get(state.entity_id)
         area = entry.area_id if entry else None
         if area is None and entry and entry.device_id:
@@ -245,6 +254,8 @@ class _FlowBase:
                 _opt(CONF_HEAT_DHW, self._value(CONF_HEAT_DHW)): ENERGY_SENSOR,
                 _opt(CONF_ELEC_DHW, self._value(CONF_ELEC_DHW)): ENERGY_SENSOR,
                 _opt(CONF_FLAG_ENTITIES, self._data.get(CONF_FLAG_ENTITIES)): FLAG_ENTITIES,
+                _opt(CONF_COMPRESSOR, self._value(CONF_COMPRESSOR)): COMPRESSOR_ENTITY,
+                _opt(CONF_SUN, self._value(CONF_SUN)): SUN_SENSOR,
             }
         )
 
@@ -370,8 +381,13 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             CONF_HEAT_HEATING,
             CONF_ELEC_HEATING,
             CONF_HEAT_DHW,
+            CONF_ADVICE,
+            CONF_COMPRESSOR,
             CONF_ELEC_DHW,
+            CONF_SUN,
             CONF_FLAG_ENTITIES,
+            CONF_COMPRESSOR,
+            CONF_SUN,
         ]
         if user_input is not None:
             self._clean(user_input, keys)
@@ -490,8 +506,13 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                     CONF_HEAT_HEATING,
                     CONF_ELEC_HEATING,
                     CONF_HEAT_DHW,
+                    CONF_ADVICE,
+                    CONF_COMPRESSOR,
                     CONF_ELEC_DHW,
+                    CONF_SUN,
                     CONF_FLAG_ENTITIES,
+                    CONF_COMPRESSOR,
+                    CONF_SUN,
                 ],
             )
             return await self.async_step_init()
@@ -545,6 +566,9 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 vol.Required(
                     CONF_MAX_VALID_ROOM, default=self._data.get(CONF_MAX_VALID_ROOM, 24.0)
                 ): _number(20, 30, 0.5, UnitOfTemperature.CELSIUS),
+                vol.Required(
+                    CONF_ADVICE, default=self._data.get(CONF_ADVICE, True)
+                ): selector.BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="advanced", data_schema=schema)

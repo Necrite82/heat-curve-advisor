@@ -448,3 +448,44 @@ async def test_restore_apply_rejects_changed_target(hass: HomeAssistant, hass_ws
     assert result["skipped"]["number.hc1_designtemp"] == "changed_since_preview"
     assert not calls
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_efficiency_fields_survive_settings_and_setup(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Compressor, sun sensor and the advice switch are kept and used."""
+    _states(hass)
+    hass.states.async_set("binary_sensor.compressor", "on")
+    hass.states.async_set(
+        "sensor.pv_power", "1200", {"device_class": "power", "unit_of_measurement": "W"}
+    )
+    client = await hass_ws_client(hass)
+    options = {
+        **CONFIG,
+        "compressor": "binary_sensor.compressor",
+        "sun": "sensor.pv_power",
+        "advice_repairs": False,
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.data.efficiency is not None
+
+    await client.send_json(
+        {"id": 1, "type": "heat_curve_advisor/config", "entry_id": entry.entry_id}
+    )
+    conf = (await client.receive_json())["result"]["config"]
+    await client.send_json(
+        {"id": 2, "type": "heat_curve_advisor/update", "entry_id": entry.entry_id, "config": conf}
+    )
+    assert (await client.receive_json())["result"]["saved"] is True
+    await hass.async_block_till_done()
+    assert entry.options["compressor"] == "binary_sensor.compressor"
+    assert entry.options["sun"] == "sensor.pv_power"
+    assert entry.options["advice_repairs"] is False
+
+    await client.send_json({"id": 3, "type": "heat_curve_advisor/data"})
+    data = (await client.receive_json())["result"]["entries"][0]
+    assert "efficiency" in data and data["sun"]["configured"] is True
+    assert await hass.config_entries.async_unload(entry.entry_id)

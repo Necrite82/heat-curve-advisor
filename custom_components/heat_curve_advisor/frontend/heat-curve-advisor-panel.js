@@ -71,6 +71,15 @@ const TXT = {
     refresh: "Aktualisieren",
     tabOverview: "Übersicht",
     tabSettings: "Einstellungen",
+    eff: "Effizienz",
+    copAt0: "Arbeitszahl bei 0 °C", copPerK: "{p} % je Grad wärmer", copPeriod: "Arbeitszahl Heizen im Zeitraum", copDhw: "Arbeitszahl Warmwasser",
+    dhwShare: "Anteil Warmwasser an der Wärme", spread: "Spreizung Vor-/Rücklauf beim Heizen",
+    spreadLow: "niedrig (üblich 4–8 K)", spreadOk: "üblich", spreadHigh: "hoch (üblich 4–8 K)",
+    starts: "Verdichterstarts pro Tag", runtime: "Ø {m} min je Lauf",
+    copChart: "Arbeitszahl je Tag über Außentemperatur", here: "heute",
+    effNone: "Für die Effizienz braucht es Wärme- und Strom-Zähler fürs Heizen (Einstellungen → Energie).",
+    costOwn: "aus deiner Arbeitszahl: {p} % je K Vorlauf", costRule: "Faustregel: 2,5 % je K Vorlauf",
+    sunNote: "Sonne: {n} sonnige Tage erkannt – die Nächte danach zählen in der Raumauswertung weniger.",
   },
   en: {
     title: "Heat Curve Advisor",
@@ -135,6 +144,15 @@ const TXT = {
     refresh: "Refresh",
     tabOverview: "Overview",
     tabSettings: "Settings",
+    eff: "Efficiency",
+    copAt0: "COP at 0 °C", copPerK: "{p} % per degree warmer", copPeriod: "Heating COP in the period", copDhw: "Hot water COP",
+    dhwShare: "Hot water share of the heat", spread: "Flow/return spread while heating",
+    spreadLow: "low (usual 4–8 K)", spreadOk: "usual", spreadHigh: "high (usual 4–8 K)",
+    starts: "Compressor starts per day", runtime: "avg. {m} min per run",
+    copChart: "Daily COP over outdoor temperature", here: "today",
+    effNone: "Efficiency needs heat and electricity meters for heating (Settings → Energy).",
+    costOwn: "from your COP: {p} % per K flow", costRule: "rule of thumb: 2.5 % per K flow",
+    sunNote: "Sun: {n} sunny days found – the nights after them count less in the room analysis.",
   },
 };
 
@@ -202,7 +220,7 @@ ul{margin:6px 0;padding-left:20px}
 .phase .sw{width:10px;height:10px;border-radius:3px;flex:none}
 @media(prefers-reduced-motion:reduce){.seg i{transition:none}}
 .mute{color:var(--mute);font-size:14px}
-.fig{position:relative;height:clamp(280px,36vw,420px)}.fig svg{position:absolute;inset:0;width:100%;height:100%}
+.fig{position:relative;height:clamp(280px,36vw,420px)}.fig.small{height:clamp(200px,24vw,280px)}.figs+.card{margin-top:12px}.fig svg{position:absolute;inset:0;width:100%;height:100%}
 svg text{font:13px sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--card);stroke-width:4px}
 .head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px}
 .legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute);margin-top:4px}
@@ -219,7 +237,7 @@ input[type=range]{width:100%;height:40px;accent-color:var(--warm);margin:0}
 .room.low{outline:3px solid var(--ink);outline-offset:2px}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
 .fg{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
-.fg b{display:block;font-size:clamp(22px,2.6vw,30px);font-weight:700;white-space:nowrap}.fg span{font-size:13px;color:var(--mute)}
+.fg b{display:block;font-size:clamp(22px,2.6vw,30px);font-weight:700;white-space:nowrap}.fg span{font-size:13px;color:var(--mute)}.fg span{display:block}
 .toast{color:var(--ok);font-weight:600;margin-top:8px}
 @media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
 `;
@@ -334,9 +352,56 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       <p>${esc(r.reasons?.includes("too_warm") ? t.tooWarm : t.tooCold)}</p>
       ${rows ? `<div class="set">${rows}</div>` : ""}
       <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b></div></div>
+      <p class="mute">${esc(this._costNote(e))}</p>
       <details><summary>${esc(t.why)}</summary><ul>${(r.reasons || []).map((x) => t.reasons[x]).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
       <button class="btn" id="done">${esc(t.done)}</button>${rows ? `<button class="btn ghost" id="show">${esc(t.show)}</button>` : ""}
       ${this._msg ? `<div class="toast">${esc(this._msg)}</div>` : ""}`;
+  }
+
+  _costK(e) { return e.efficiency?.cost_per_k ? e.efficiency.cost_per_k * 100 : 2.5; }
+  _costNote(e) { return e.efficiency?.cost_per_k ? fill(this.t.costOwn, { p: this.num(this._costK(e), 1) }) : this.t.costRule; }
+
+  _eff(e) {
+    const t = this.t, f = e.efficiency;
+    const sun = e.sun?.configured && e.sun.days ? `<p class="mute">${esc(fill(t.sunNote, { n: e.sun.days }))}</p>` : "";
+    if (!f || (f.cop_at_0 == null && f.cop_period == null && f.spread == null && f.starts_per_day == null)) return `<h3>${esc(t.eff)}</h3><p class="mute">${esc(t.effNone)}</p>${sun}`;
+    const sp = f.spread == null ? null : f.spread < 4 ? t.spreadLow : f.spread > 8 ? t.spreadHigh : t.spreadOk;
+    const figs = [
+      f.cop_at_0 != null && [this.num(f.cop_at_0, 2), t.copAt0, f.cop_pct_per_k != null ? fill(t.copPerK, { p: (f.cop_pct_per_k > 0 ? "+" : "") + this.num(f.cop_pct_per_k, 1) }) : ""],
+      f.cop_period != null && [this.num(f.cop_period, 2), t.copPeriod, f.cop_dhw != null ? `${t.copDhw}: ${this.num(f.cop_dhw, 2)}` : ""],
+      f.dhw_share != null && [`${this.num(f.dhw_share * 100, 0)} %`, t.dhwShare, ""],
+      f.spread != null && [`${this.num(f.spread)} K`, t.spread, sp],
+      f.starts_per_day != null && [this.num(f.starts_per_day), t.starts, f.runtime_minutes != null ? fill(t.runtime, { m: f.runtime_minutes }) : ""],
+    ].filter(Boolean);
+    return `<h3>${esc(t.eff)}</h3><div class="figs">${figs.map(([v, l, h]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span>${h ? `<span class="mute">${esc(h)}</span>` : ""}</div>`).join("")}</div>
+      ${f.cop_points?.length ? `<section class="card"><div class="head"><strong>${esc(t.copChart)}</strong></div><div class="fig small"><svg id="copchart" role="img" aria-label="${esc(t.copChart)}"></svg></div></section>` : ""}${sun}`;
+  }
+
+  _drawCop(e) {
+    const s = this.shadowRoot.getElementById("copchart"), f = e.efficiency;
+    if (!s || !f) return;
+    const W = s.clientWidth, H = s.clientHeight;
+    if (!W || !H) return;
+    const pts = f.cop_points || [];
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const x0 = Math.floor(Math.min(-5, ...xs)), x1 = Math.ceil(Math.max(15, ...xs));
+    const y0 = Math.max(0, Math.floor(Math.min(...ys) - 0.5)), y1 = Math.ceil(Math.max(...ys) + 0.5);
+    const m = { l: 36, r: 12, t: 10, b: 28 };
+    const X = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), Y = (v) => H - m.b - (v - y0) / (y1 - y0) * (H - m.t - m.b);
+    let g = "";
+    for (let v = Math.ceil(x0 / 5) * 5; v <= x1; v += 5) g += `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${H - m.b}" stroke="var(--line)"/><text x="${X(v)}" y="${H - 8}" text-anchor="middle">${v} °C</text>`;
+    for (let v = y0; v <= y1; v += 1) g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)"/><text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+    g += pts.map((p) => `<circle cx="${X(p[0]).toFixed(1)}" cy="${Y(p[1]).toFixed(1)}" r="3.5" fill="var(--ok)" opacity="0.7"/>`).join("");
+    if (f.cop_line && f.cop_range) {
+      const [a, b] = f.cop_line, [r0, r1] = f.cop_range;
+      g += `<path d="M${X(r0)},${Y(a + b * r0)}L${X(r1)},${Y(a + b * r1)}" stroke="var(--ok)" stroke-width="3" stroke-linecap="round"/>`;
+      const out = this.state(e.entities.outdoor);
+      if (out != null && out >= x0 && out <= x1) {
+        const c = a + b * out;
+        g += `<circle cx="${X(out)}" cy="${Y(c)}" r="7" fill="var(--warm)" stroke="var(--card)" stroke-width="3"/><text x="${X(out) + 10}" y="${Y(c) - 8}">${esc(this.t.here)} ≈ ${this.num(c, 1)}</text>`;
+      }
+    }
+    s.innerHTML = g;
   }
 
   _body(e) {
@@ -353,7 +418,8 @@ class HeatCurveAdvisorPanel extends HTMLElement {
         ${e.curve.model ? `<div class="ctl">${sliders}</div><div class="mute" id="whatT"></div><button class="btn ghost" id="reset">${esc(t.reset)}</button>` : `<p class="mute">${esc(t.noModel)}</p>`}
       </section></div>
       <h3>${esc(t.rooms)}</h3><div class="rooms" id="rooms"></div>
-      ${figs.length ? `<h3>${esc(t.house)}</h3><div class="figs">${figs.map(([v, l]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}`;
+      ${figs.length ? `<h3>${esc(t.house)}</h3><div class="figs">${figs.map(([v, l]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
+      ${this._eff(e)}`;
   }
 
   _bind(e) {
@@ -373,8 +439,10 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     }
     const svg = r.getElementById("chart");
     this._ro?.disconnect();
-    this._ro = new ResizeObserver(() => this._draw(e));
+    this._ro = new ResizeObserver(() => { this._draw(e); this._drawCop(e); });
     this._ro.observe(svg);
+    const cop = r.getElementById("copchart");
+    if (cop) this._ro.observe(cop);
     this._syncSliders(e);
     this._renderLive();
   }
@@ -391,7 +459,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       const p0 = e.curve.params, p1 = this._what;
       const dc = fn(-10, p1) - fn(-10, p0), dw = fn(5, p1) - fn(5, p0), avg = (dc + dw) / 2;
       const s = (v) => (v > 0 ? "+" : "") + this.num(v, 1);
-      w.textContent = Math.abs(dc) < 0.05 && Math.abs(dw) < 0.05 ? t.whatIfIdle : fill(t.whatIfText, { c: s(dc), w: s(dw), p: s(avg * 2.5) });
+      w.textContent = Math.abs(dc) < 0.05 && Math.abs(dw) < 0.05 ? t.whatIfIdle : fill(t.whatIfText, { c: s(dc), w: s(dw), p: s(avg * this._costK(e)) });
     }
     this._draw(e);
   }
@@ -416,6 +484,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       return `<div class="room${x.bottleneck ? " low" : ""}" style="background:${col(d)}">${badge ? `<span class="badge">${esc(badge)}</span>` : ""}<small>${esc(x.name)}</small><b>${v == null ? "–" : this.num(v)} °C</b><em>${esc(fill(t.wish, { s: this.num(x.target) }))}${esc(cold)}</em></div>`;
     }).join("");
     this._draw(e);
+    this._drawCop(e);
   }
 
   _draw(e) {

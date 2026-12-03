@@ -86,14 +86,18 @@
           "elec_heating": "Strom Heizen",
           "heat_dhw": "Wärmemenge Warmwasser",
           "elec_dhw": "Strom Warmwasser",
-          "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)"
+          "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)",
+          "compressor": "Verdichter läuft (optional)",
+          "sun": "Sonne: PV-Leistung oder Einstrahlung (optional)"
         },
         "data_description": {
           "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
           "elec_heating": "Strom fürs Heizen (kWh, Zähler). Optional.",
           "heat_dhw": "Wärme für Warmwasser (kWh). Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
           "elec_dhw": "Strom für Warmwasser (kWh). Optional.",
-          "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen."
+          "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen.",
+          "compressor": "Ein/Aus-Entität des Verdichters, z. B. „Verdichter an“. Daraus werden die Starts pro Tag und die mittlere Laufzeit (Takten) berechnet.",
+          "sun": "Gemessene PV-Leistung, PV-Ertrag oder Einstrahlung, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger, weil die Räume dann noch Sonnenwärme gespeichert haben."
         }
       },
       "rooms": {
@@ -217,14 +221,18 @@
           "elec_heating": "Strom Heizen",
           "heat_dhw": "Wärmemenge Warmwasser",
           "elec_dhw": "Strom Warmwasser",
-          "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)"
+          "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)",
+          "compressor": "Verdichter läuft (optional)",
+          "sun": "Sonne: PV-Leistung oder Einstrahlung (optional)"
         },
         "data_description": {
           "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
           "elec_heating": "Strom fürs Heizen (kWh, Zähler). Optional.",
           "heat_dhw": "Wärme für Warmwasser (kWh). Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
           "elec_dhw": "Strom für Warmwasser (kWh). Optional.",
-          "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen."
+          "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen.",
+          "compressor": "Ein/Aus-Entität des Verdichters, z. B. „Verdichter an“. Daraus werden die Starts pro Tag und die mittlere Laufzeit (Takten) berechnet.",
+          "sun": "Gemessene PV-Leistung, PV-Ertrag oder Einstrahlung, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger, weil die Räume dann noch Sonnenwärme gespeichert haben."
         }
       },
       "rooms": {
@@ -254,10 +262,12 @@
           "night_start": "Nacht beginnt um (Stunde)",
           "night_end": "Nacht endet um (Stunde)",
           "max_valid_room": "Raumwerte ignorieren über",
-          "data_from": "Daten verwenden ab (optional)"
+          "data_from": "Daten verwenden ab (optional)",
+          "advice_repairs": "Hinweise unter Reparaturen anzeigen"
         },
         "data_description": {
-          "data_from": "Ältere Daten werden für Kurve und Räume nicht verwendet, z. B. Daten von vor dem Abschalten einer Nachtabsenkung oder vor einer Kurvenänderung."
+          "data_from": "Ältere Daten werden für Kurve und Räume nicht verwendet, z. B. Daten von vor dem Abschalten einer Nachtabsenkung oder vor einer Kurvenänderung.",
+          "advice_repairs": "Zum Beispiel „Raum wird bei Frost zu kalt“ oder „Spreizung niedrig“. Einzelne Hinweise kannst du unter Reparaturen ignorieren. Es wird nie etwas verändert."
         }
       },
       "virtual": {
@@ -396,6 +406,18 @@
       },
       "baseline": {
         "name": "Ausgangswerte gespeichert"
+      },
+      "cop_at_0": {
+        "name": "Arbeitszahl bei 0 °C"
+      },
+      "spread": {
+        "name": "Spreizung"
+      },
+      "dhw_share": {
+        "name": "Warmwasser-Anteil"
+      },
+      "starts_per_day": {
+        "name": "Verdichterstarts pro Tag"
       }
     },
     "button": {
@@ -424,6 +446,26 @@
     "virtual_write_failed": {
       "title": "Schreiben der virtuellen Raumtemperatur fehlgeschlagen",
       "description": "Schreiben in {entity} ist fehlgeschlagen: {error}. Bitte Entität und Verbindung zum Regler prüfen. Die Integration versucht es alle 5 Minuten erneut."
+    },
+    "advice_max_flow_reached": {
+      "title": "Maximaler Vorlauf wird schon bei {t} °C erreicht",
+      "description": "{title}: Die gemessene Heizkurve erreicht den maximalen Vorlauf schon bei {t} °C Außentemperatur, also vor der Auslegungstemperatur von {t_design} °C. Bei noch kälterem Wetter kann die Heizung nicht weiter nachlegen. Prüfe die Empfehlung auf der Seite „Heizkurven-Assistent“. Nur ein Hinweis – es wird nichts verändert."
+    },
+    "advice_room_cold": {
+      "title": "{room} wird bei Frost voraussichtlich zu kalt",
+      "description": "{title}: {room} liegt bei {t} °C Außentemperatur voraussichtlich {deviation} K unter dem Sollwert (aus den Nachtwerten hochgerechnet). Ist nur dieser Raum betroffen, hilft meist zuerst das Ventil oder der Heizkörper, nicht die Kurve. Nur ein Hinweis – es wird nichts verändert."
+    },
+    "advice_spread_low": {
+      "title": "Spreizung dauerhaft niedrig ({spread} K)",
+      "description": "{title}: Vor- und Rücklauf liegen im Heizbetrieb im Mittel nur {spread} K auseinander (üblich 4–8 K). Das ist bei Wärmepumpen mit hohem Volumenstrom nicht unbedingt ein Fehler; ein Fachbetrieb kann prüfen, ob die Pumpe kleiner laufen kann. Nur ein Hinweis – es wird nichts verändert."
+    },
+    "advice_spread_high": {
+      "title": "Spreizung dauerhaft hoch ({spread} K)",
+      "description": "{title}: Vor- und Rücklauf liegen im Heizbetrieb im Mittel {spread} K auseinander (üblich 4–8 K). Das kann auf zu wenig Volumenstrom hinweisen (z. B. stark gedrosselte Ventile, Pumpe zu klein eingestellt). Nur ein Hinweis – es wird nichts verändert."
+    },
+    "advice_curve_too_high": {
+      "title": "Heizkurve höher als nötig – etwa {saving} % Einsparung möglich",
+      "description": "{title}: Die Räume sind wärmer als ihre Sollwerte. Eine niedrigere Kurve würde nach der Auswertung etwa {saving} % Energie sparen. Details und den konkreten Vorschlag findest du auf der Seite „Heizkurven-Assistent“. Nur ein Hinweis – es wird nichts verändert."
     }
   }
 }

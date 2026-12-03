@@ -42,6 +42,7 @@ const T = {
     elec_dhw: "Strom Warmwasser (optional)", elec_dhw_h: "Zählerstand in kWh.",
     flags: "Störzeiten (optional)",
     flags_h: "Ein/Aus-Entitäten, die „an“ sind, wenn die Wärmepumpe gerade NICHT normal heizt. Diese Stunden werden nicht ausgewertet. Typisch sind: Warmwasser laden (suche nach „Laden“, „Warmwasser“, „DHW“), Abtauen (oft „Abtauen“, „Defrost“ oder „4-Wege-Ventil“ – das Ventil schaltet beim Abtauen um), Sperrzeit des Netzbetreibers („EVU“, „Sperre“) und Heizstab („Zusatzheizung“, „Heizstab“). Wenn du unsicher bist, lass das Feld leer – Warmwasser wird über die Wärmemenge trotzdem erkannt.",
+    compressor: "Verdichter läuft (optional)", compressor_h: "Ein/Aus-Entität des Verdichters. Daraus werden Starts pro Tag und mittlere Laufzeit (Takten) berechnet.", sun: "Sonne: PV-Leistung oder Einstrahlung (optional)", sun_h: "Gemessener Wert, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger.",
     s_rooms: "5 · Räume",
     s_rooms_i: "Nur beheizte Räume eintragen. Nimm kalibrierte Fühler, wenn du welche hast. Lass Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen weg. Räume mit Fremdwärme (z. B. Kaminofen) markieren: Sie werden angezeigt, aber nie allein als Maßstab genommen.",
     room: "Raum", target: "Wunsch °C", weight: "Gewicht", extra: "Fremdwärme",
@@ -52,6 +53,7 @@ const T = {
     night_start: "Nacht beginnt (Uhr)", night_start_h: "Räume werden nachts ausgewertet, damit Sonne, Kochen und Besuch nicht stören.",
     night_end: "Nacht endet (Uhr)", night_end_h: "",
     max_valid_room: "Raumwerte ignorieren über (°C)", max_valid_room_h: "Höhere Werte gelten als Störung (Sonne, Kaminofen) und werden nicht ausgewertet.",
+    advice_repairs: "Hinweise unter Reparaturen anzeigen", advice_repairs_h: "Zum Beispiel „Raum wird bei Frost zu kalt“. Einzelne Hinweise kannst du unter Reparaturen ignorieren. Es wird nie etwas verändert.",
     s_virtual: "7 · Virtueller Raumfühler und Automatik",
     s_virtual_i: "Der virtuelle Raumfühler bildet den Median ausgewählter Räume; Ausreißer (z. B. am Kaminofen) werden verworfen. Optional kann er in deine Regelung geschrieben werden („Automatik“) – nur wenn du das ausdrücklich einschaltest.",
     virtual_rooms: "Räume für den virtuellen Raumfühler",
@@ -112,11 +114,13 @@ const T = {
     elec_heating: "Electricity – heating (optional)", elec_heating_h: "Counter in kWh.", heat_dhw: "Heat delivered – hot water (optional)", heat_dhw_h: "Counter in kWh. Hot water hours are left out of the curve analysis.",
     elec_dhw: "Electricity – hot water (optional)", elec_dhw_h: "Counter in kWh.",
     flags: "Disturbances (optional)", flags_h: "On/off entities that are “on” while the heat pump is NOT heating normally; those hours are left out. Typical: hot water charging, defrost (often shown as “defrost” or “4-way valve”), grid operator block, backup heater. If unsure, leave empty – hot water is still recognised from the heat counter.",
+    compressor: "Compressor running (optional)", compressor_h: "On/off entity of the compressor. Gives starts per day and mean runtime (cycling).", sun: "Sun: PV power or irradiance (optional)", sun_h: "Measured value, not a forecast. Nights after sunny days count less in the room analysis.",
     s_rooms: "5 · Rooms", s_rooms_i: "Only heated rooms. Prefer calibrated sensors. Leave out sensors near heat sources and device temperatures. Mark rooms with extra heat (e.g. wood stove): shown, but never the only reference.",
     room: "Room", target: "Target °C", weight: "Weight", extra: "Extra heat", weight_h: "Weight: 0 = only shown, 1 = normal, 2–3 = more important.",
     s_analysis: "6 · Analysis", s_analysis_i: "Fine tuning. The defaults suit most houses.",
     lookback_days: "Days analysed", lookback_days_h: "How far back data is read (14–365).", night_start: "Night starts (hour)", night_start_h: "Rooms are analysed at night so sun, cooking and visitors do not disturb.", night_end: "Night ends (hour)", night_end_h: "",
     max_valid_room: "Ignore room values above (°C)", max_valid_room_h: "Higher values count as disturbance (sun, stove).",
+    advice_repairs: "Show advice under Repairs", advice_repairs_h: "E.g. “room too cold in frost”. Single hints can be ignored under Repairs. Nothing is ever changed.",
     s_virtual: "7 · Virtual room sensor and automatic mode", s_virtual_i: "The virtual room sensor is the median of selected rooms; outliers are dropped. Optionally it can be written to your controller (“automatic”) – only if you explicitly enable it.",
     virtual_rooms: "Rooms for the virtual room sensor", virtual_write: "Write to the heating controller (automatic)",
     virtual_target: "Target entity", virtual_target_h: "Your controller's room temperature input, e.g. the remote room temperature (EMS-ESP: remotetemp).",
@@ -251,6 +255,8 @@ export class HcaSettings {
       <section><h3>${esc(t.s_energy)}</h3><p class="si">${esc(t.s_energy_i)}</p>
         ${["heat_heating", "elec_heating", "heat_dhw", "elec_dhw"].map((k) => this.field(k, t[k], t[k + "_h"], this.picker(k, "energy", d[k]))).join("")}
         ${this.field("flags", t.flags, t.flags_h, `<div class="list">${flags}</div><div class="addrow"><input type="text" list="dl_flag" id="newflag" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addflag">${esc(t.add)}</button></div>`)}
+        ${this.field("compressor", t.compressor, t.compressor_h, this.picker("compressor", "flag", d.compressor))}
+        ${this.field("sun", t.sun, t.sun_h, this.picker("sun", "sun", d.sun))}
       </section>
       <section><h3>${esc(t.s_rooms)}</h3><p class="si">${esc(t.s_rooms_i)}</p>
         <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span class="btn ghost small">${esc(t.remove)}</span></div>${rooms}</div>
@@ -262,6 +268,7 @@ export class HcaSettings {
         ${this.field("night_start", t.night_start, t.night_start_h, this.num("night_start", d.night_start ?? 23, 0, 23, 1))}
         ${this.field("night_end", t.night_end, t.night_end_h, this.num("night_end", d.night_end ?? 6, 0, 23, 1))}
         ${this.field("max_valid_room", t.max_valid_room, t.max_valid_room_h, this.num("max_valid_room", d.max_valid_room ?? 24, 20, 30, 0.5))}
+        ${this.field("advice_repairs", t.advice_repairs, t.advice_repairs_h, `<input type="checkbox" data-k="advice_repairs" data-bool="1" ${d.advice_repairs !== false ? "checked" : ""}>`)}
       </section>
       <section><h3>${esc(t.s_virtual)}</h3><p class="si">${esc(t.s_virtual_i)}</p>
         ${this.field("virtual_rooms", t.virtual_rooms, "", roomIds.map((id) => `<label style="display:block;padding:4px 0"><input type="checkbox" data-vroom="${esc(id)}" ${vset.has(id) ? "checked" : ""}> ${esc(d.rooms[id].name)}</label>`).join(""))}

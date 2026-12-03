@@ -19,6 +19,8 @@ import voluptuous as vol
 from .analysis.baseline import same_value
 from .analysis.curves import MODELS
 from .const import (
+    CONF_ADVICE,
+    CONF_COMPRESSOR,
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
@@ -43,6 +45,7 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_SUN,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
     CONF_VIRTUAL_STOP_VALUE,
@@ -66,6 +69,7 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
         "energy": [],
         "flag": [],
         "number": [],
+        "sun": [],
     }
     for state in hass.states.async_all():
         domain = state.domain
@@ -87,6 +91,11 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
             or attrs.get("unit_of_measurement") in ("kWh", "Wh")
         ):
             out["energy"].append(item)
+        elif domain == "sensor" and (
+            attrs.get("device_class") in ("power", "irradiance")
+            or attrs.get("unit_of_measurement") in ("W", "kW", "W/m²")
+        ):
+            out["sun"].append(item)
         elif domain in ("binary_sensor", "switch", "input_boolean"):
             out["flag"].append(item)
         elif domain in ("number", "input_number"):
@@ -199,6 +208,15 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
             flags.append(v)
     if flags:
         out[CONF_FLAG_ENTITIES] = flags
+    compressor = entity(
+        CONF_COMPRESSOR, conf.get(CONF_COMPRESSOR), ("binary_sensor", "switch", "input_boolean")
+    )
+    if compressor:
+        out[CONF_COMPRESSOR] = compressor
+    sun = entity(CONF_SUN, conf.get(CONF_SUN), ("sensor",))
+    if sun:
+        out[CONF_SUN] = sun
+    out[CONF_ADVICE] = bool(conf.get(CONF_ADVICE, True))
 
     rooms: dict[str, Any] = {}
     for entity_id, room in (conf.get(CONF_ROOMS) or {}).items():

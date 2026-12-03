@@ -30,6 +30,7 @@ class HourRecord:
     elec_heating: float | None = None
     heat_dhw: float | None = None
     elec_dhw: float | None = None
+    sun: float | None = None  # hourly mean of a PV / irradiance sensor (any unit)
     rooms: dict[str, float] = field(default_factory=dict)
     # Hourly mean (0..1) of binary/status entities, e.g. {"dhw": 0.2}.
     flags: dict[str, float] = field(default_factory=dict)

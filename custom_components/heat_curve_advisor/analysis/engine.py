@@ -9,8 +9,9 @@ from .building import BuildingResult, analyse_building
 from .curve_fit import MeasuredCurve, analyse_curve
 from .curves import CurveModel
 from .data import MIN_HEATING_FLOW, HourRecord, aggregate_days, exclusion_reason
+from .efficiency import EfficiencyResult, analyse_efficiency
 from .recommendation import WAIT_DAYS, Recommendation, recommend
-from .rooms import RoomConfig, RoomResult, analyse_rooms, bottleneck
+from .rooms import RoomConfig, RoomResult, analyse_rooms, bottleneck, sunny_days
 
 # Hours of data needed after a curve change before recommending again.
 MIN_HOURS_AFTER_CHANGE = 72
@@ -54,6 +55,8 @@ class AnalysisResult:
     # settling period after a curve change (no data counted during it)
     settle_start: datetime | None = None
     settle_until: datetime | None = None
+    efficiency: EfficiencyResult | None = None
+    sunny_days: int = 0  # days recognised as sunny (sun sensor)
 
 
 def chart_points(hours: list[HourRecord]) -> list[tuple[float, float]]:
@@ -85,7 +88,11 @@ def run_analysis(
     settling time) when there is enough of it.
     """
     notes: list[str] = []
-    building = analyse_building(aggregate_days(hours))
+    days = aggregate_days(hours)
+    building = analyse_building(days)
+    efficiency = analyse_efficiency(days, hours)
+    # Own data beats the rule of thumb for the cost of 1 K flow temperature.
+    cost_per_k = efficiency.cost_per_k or config.cost_per_k
 
     # Data before `data_from` (set by the user, e.g. old night set-back) is
     # never used for curve and rooms.
@@ -127,10 +134,11 @@ def run_analysis(
         config.emitter,
         last_change,
         now,
-        config.cost_per_k,
+        cost_per_k,
         data_ok,
         collecting,
     )
+    rec.cost_source = "own" if efficiency.cost_per_k else "rule"
     window = [h for h in hours if window_start is None or h.start >= window_start]
     progress = sum(1 for h in window if not exclusion_reason(h))
     return AnalysisResult(
@@ -149,4 +157,6 @@ def run_analysis(
         progress_hours=progress,
         settle_start=settle_start,
         settle_until=settle_until,
+        efficiency=efficiency,
+        sunny_days=len(sunny_days(used)),
     )

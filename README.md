@@ -36,16 +36,20 @@ See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
 
 The first useful results need about one to two weeks of heating data (long-term statistics). Nothing is changed on your heating system.
 
-### What version 0.1 provides
+### What version 0.5 provides
 
 - Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
 - **Sidebar page "Heat Curve Advisor"**: mode (advice only / writes automatically), recommendation with old → new values and reasons, interactive heating curve with "what if" sliders, rooms and building figures
 - **Settings tab on the sidebar page** (admins): every setting explained in detail, entity search, validation before saving; automatic-mode status and safeguards shown
-- **Guided removal**: before deleting, choose to restore the settings from before installation (preview + confirmation) or keep them; deleting itself never writes to the heating and saves the original settings as a file plus a notification
+- **Guided removal**: before deleting, choose to restore the settings from before installation (preview + confirmation) or keep them; deleting saves the original settings as a file plus a notification and writes nothing new – only if automatic mode is still on, its stop value is written once (as on every stop), and the notification says so
 - Curve changes are detected automatically; short-term overrides by automations (e.g. using PV surplus) are recognised and left out of the analysis. Optional start date for usable data.
 - Buttons: "I changed the heating curve" (starts an observation period), "Recalculate now"
 - Optional virtual room sensor; writing it to the controller only after explicit opt-in with risk acceptance, plus a switch to stop immediately
 - Original settings saved once after installation (never overwritten automatically); restore them from the options menu after a preview and explicit confirmation
+- **Efficiency**: daily COP over outdoor temperature (with chart), heating and hot water COP for the period, hot water share, flow/return spread, compressor starts per day and mean runtime (optional on/off entity)
+- The cost of 1 K more flow temperature is taken from your own COP data (COP vs. lift) when it is good enough, otherwise the rule of thumb of 2.5 % per K
+- Optional sun sensor (measured PV power, PV yield or irradiance): nights after sunny days count less in the room analysis
+- **Advice under Repairs** (can be switched off, single hints can be ignored): max. flow reached before the design temperature, room too cold in frost, spread constantly low/high, curve higher than needed with possible saving
 - Repairs for sensors without long-term statistics, anonymised diagnostics
 - Curve models: Bosch/Buderus, Viessmann, Vaillant (approximation), two-point curves, unknown
 

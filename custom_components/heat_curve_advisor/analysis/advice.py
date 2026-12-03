@@ -1,0 +1,81 @@
+"""Advice shown as repair issues: plain findings, never actions."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from .efficiency import SPREAD_HIGH, SPREAD_LOW
+
+if TYPE_CHECKING:
+    from .engine import AnalysisResult
+
+# A room this much below its target at frost is worth a hint (K).
+ROOM_COLD_LIMIT = -1.0
+# The curve is "higher than needed" from this saving on (%).
+MIN_SAVING_PCT = 1.0
+
+
+@dataclass(frozen=True)
+class Advice:
+    """One finding: `key` is the translation key, `ident` makes it unique."""
+
+    key: str
+    ident: str = ""
+    placeholders: dict[str, str] = field(default_factory=dict)
+
+
+def _num(value: float, digits: int = 1) -> str:
+    return f"{value:.{digits}f}"
+
+
+def build_advice(result: AnalysisResult, t_design: float = -10.0) -> list[Advice]:
+    """Findings from a finished analysis (empty when data is not good enough)."""
+    out: list[Advice] = []
+    curve = result.curve
+    if (
+        curve is not None
+        and curve.quality != "poor"
+        and curve.t_max_flow is not None
+        and curve.t_max_flow > t_design
+    ):
+        out.append(
+            Advice(
+                "max_flow_reached",
+                placeholders={"t": _num(curve.t_max_flow), "t_design": _num(t_design, 0)},
+            )
+        )
+    rec = result.recommendation
+    if rec.status not in ("insufficient_data",):
+        for room in result.rooms:
+            cfg = room.config
+            if cfg.extra_heat or cfg.weight <= 0 or room.quality == "poor":
+                continue
+            t = room.cold_point(t_design)
+            err = room.error(t)
+            if err <= ROOM_COLD_LIMIT:
+                out.append(
+                    Advice(
+                        "room_cold",
+                        ident=cfg.room_id,
+                        placeholders={
+                            "room": cfg.name,
+                            "t": _num(t, 0),
+                            "deviation": _num(-err),
+                        },
+                    )
+                )
+    eff = result.efficiency
+    if eff is not None and eff.spread is not None:
+        if eff.spread < SPREAD_LOW:
+            out.append(Advice("spread_low", placeholders={"spread": _num(eff.spread)}))
+        elif eff.spread > SPREAD_HIGH:
+            out.append(Advice("spread_high", placeholders={"spread": _num(eff.spread)}))
+    if (
+        rec.status == "change"
+        and rec.reasons
+        and rec.reasons[0] == "too_warm"
+        and -rec.cost_pct >= MIN_SAVING_PCT
+    ):
+        out.append(Advice("curve_too_high", placeholders={"saving": _num(-rec.cost_pct)}))
+    return out

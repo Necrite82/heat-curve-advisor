@@ -86,14 +86,18 @@
           "elec_heating": "Electricity used – heating",
           "heat_dhw": "Heat produced – hot water",
           "elec_dhw": "Electricity used – hot water",
-          "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)"
+          "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)",
+          "compressor": "Compressor running (optional)",
+          "sun": "Sun: PV power or irradiance (optional)"
         },
         "data_description": {
           "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
           "elec_heating": "Electricity used for space heating (kWh, counter). Optional.",
           "heat_dhw": "Heat delivered for hot water (kWh). Hours with hot water production are left out of the curve analysis.",
           "elec_dhw": "Electricity used for hot water (kWh). Optional.",
-          "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty."
+          "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty.",
+          "compressor": "On/off entity of the compressor. Used for starts per day and mean runtime (cycling).",
+          "sun": "Measured PV power, PV yield or irradiance, not a forecast. Nights after sunny days count less in the room analysis, because the rooms still hold solar heat."
         }
       },
       "rooms": {
@@ -217,14 +221,18 @@
           "elec_heating": "Electricity used – heating",
           "heat_dhw": "Heat produced – hot water",
           "elec_dhw": "Electricity used – hot water",
-          "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)"
+          "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)",
+          "compressor": "Compressor running (optional)",
+          "sun": "Sun: PV power or irradiance (optional)"
         },
         "data_description": {
           "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
           "elec_heating": "Electricity used for space heating (kWh, counter). Optional.",
           "heat_dhw": "Heat delivered for hot water (kWh). Hours with hot water production are left out of the curve analysis.",
           "elec_dhw": "Electricity used for hot water (kWh). Optional.",
-          "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty."
+          "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty.",
+          "compressor": "On/off entity of the compressor. Used for starts per day and mean runtime (cycling).",
+          "sun": "Measured PV power, PV yield or irradiance, not a forecast. Nights after sunny days count less in the room analysis, because the rooms still hold solar heat."
         }
       },
       "rooms": {
@@ -254,10 +262,12 @@
           "night_start": "Night starts at (hour)",
           "night_end": "Night ends at (hour)",
           "max_valid_room": "Ignore room values above",
-          "data_from": "Use data from (optional)"
+          "data_from": "Use data from (optional)",
+          "advice_repairs": "Show advice under Repairs"
         },
         "data_description": {
-          "data_from": "Older data is not used for curve and rooms, e.g. data from before a night set-back was switched off or before a curve change."
+          "data_from": "Older data is not used for curve and rooms, e.g. data from before a night set-back was switched off or before a curve change.",
+          "advice_repairs": "E.g. \"room too cold in frost\" or \"spread low\". Single hints can be ignored under Repairs. Nothing is ever changed."
         }
       },
       "virtual": {
@@ -396,6 +406,18 @@
       },
       "baseline": {
         "name": "Original settings saved"
+      },
+      "cop_at_0": {
+        "name": "COP at 0 °C"
+      },
+      "spread": {
+        "name": "Flow/return spread"
+      },
+      "dhw_share": {
+        "name": "Hot water share"
+      },
+      "starts_per_day": {
+        "name": "Compressor starts per day"
       }
     },
     "button": {
@@ -424,6 +446,26 @@
     "virtual_write_failed": {
       "title": "Writing the virtual room temperature failed",
       "description": "Writing to {entity} failed: {error}. Check the entity and the connection to your controller. The integration keeps trying every 5 minutes."
+    },
+    "advice_max_flow_reached": {
+      "title": "Maximum flow temperature reached at {t} °C already",
+      "description": "{title}: the measured heating curve reaches the maximum flow temperature at {t} °C outdoors, before the design temperature of {t_design} °C. In colder weather the heating cannot add more. Check the recommendation on the Heat Curve Advisor page. Advice only – nothing is changed."
+    },
+    "advice_room_cold": {
+      "title": "{room} will probably be too cold in frost",
+      "description": "{title}: at {t} °C outdoors {room} is expected to be {deviation} K below its target (extrapolated from night values). If only this room is affected, the valve or radiator usually helps first, not the curve. Advice only – nothing is changed."
+    },
+    "advice_spread_low": {
+      "title": "Flow/return spread constantly low ({spread} K)",
+      "description": "{title}: while heating, flow and return differ by only {spread} K on average (usual: 4–8 K). With heat pumps and a high flow rate this is not necessarily a fault; an installer can check whether the pump can run slower. Advice only – nothing is changed."
+    },
+    "advice_spread_high": {
+      "title": "Flow/return spread constantly high ({spread} K)",
+      "description": "{title}: while heating, flow and return differ by {spread} K on average (usual: 4–8 K). This can point to too little flow (e.g. strongly throttled valves, pump set too low). Advice only – nothing is changed."
+    },
+    "advice_curve_too_high": {
+      "title": "Heating curve higher than needed – about {saving} % saving possible",
+      "description": "{title}: the rooms are warmer than their targets. A lower curve would save about {saving} % energy according to the analysis. Details and the concrete suggestion are on the Heat Curve Advisor page. Advice only – nothing is changed."
     }
   }
 }

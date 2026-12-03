@@ -21,6 +21,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.util.unit_conversion import TemperatureConverter
 
+from .analysis.advice import build_advice
 from .analysis.baseline import (
     RestoreAction,
     capture,
@@ -30,10 +31,13 @@ from .analysis.baseline import (
 )
 from .analysis.curves import build_model
 from .analysis.data import HourRecord
+from .analysis.efficiency import count_starts
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
 from .analysis.overrides import analyse_param_history
 from .analysis.rooms import RoomConfig
 from .const import (
+    CONF_ADVICE,
+    CONF_COMPRESSOR,
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
@@ -58,7 +62,9 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_SUN,
     CONF_VIRTUAL_TARGET,
+    CYCLING_DAYS,
     DEFAULT_LOOKBACK_DAYS,
     DOMAIN,
     STORAGE_VERSION,
@@ -385,6 +391,9 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         rooms_conf: dict[str, dict[str, Any]] = conf.get(CONF_ROOMS, {})
         temp_ids = {conf[k]: f for k, f in TEMP_FIELDS.items() if conf.get(k)}
         energy_ids = {conf[k]: f for k, f in ENERGY_FIELDS.items() if conf.get(k)}
+        sun_id: str | None = conf.get(CONF_SUN)
+        if sun_id:
+            temp_ids.setdefault(sun_id, "sun")
         all_ids = set(temp_ids) | set(energy_ids) | set(rooms_conf)
         flag_ids: list[str] = conf.get(CONF_FLAG_ENTITIES, [])
 
@@ -440,9 +449,63 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             night_end=int(conf.get(CONF_NIGHT_END, 6)),
             max_valid_room=float(conf.get(CONF_MAX_VALID_ROOM, 24.0)),
         )
-        return await self.hass.async_add_executor_job(
+        result = await self.hass.async_add_executor_job(
             run_analysis, hours, cfg, dt_util.utcnow(), self.last_change, self.data_from
         )
+        if conf.get(CONF_COMPRESSOR) and result.efficiency is not None:
+            cycling = await self._cycling(conf[CONF_COMPRESSOR], end)
+            if cycling is not None:
+                result.efficiency.starts_per_day, result.efficiency.runtime_minutes = cycling
+        t_design = float(self.current_params.get("t_design", -10.0))
+        self._sync_advice(build_advice(result, t_design) if conf.get(CONF_ADVICE, True) else [])
+        return result
+
+    async def _cycling(self, entity_id: str, end: datetime) -> tuple[float, int | None] | None:
+        """Compressor starts per day and mean runtime over the last days."""
+        start = end - timedelta(days=CYCLING_DAYS)
+        hist = await get_instance(self.hass).async_add_executor_job(
+            lambda: history.get_significant_states(
+                self.hass,
+                start,
+                end,
+                [entity_id],
+                significant_changes_only=False,
+                no_attributes=True,
+            )
+        )
+        timeline: list[tuple[datetime, bool | None]] = []
+        for st in hist.get(entity_id, []):
+            if st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+                timeline.append((st.last_changed, None))
+            else:
+                timeline.append((st.last_changed, st.state == STATE_ON))
+        return count_starts(timeline, start, end)
+
+    def _sync_advice(self, advice: list[Any]) -> None:
+        """Advice as repair issues; issues that no longer apply are removed.
+
+        Each issue can be ignored in the Repairs dashboard; all of them can
+        be switched off in the settings.
+        """
+        prefix = f"advice_{self.config_entry.entry_id}_"
+        wanted = {f"{prefix}{a.key}_{a.ident}".rstrip("_"): a for a in advice}
+        for issue_id in [
+            i_id
+            for (domain, i_id) in ir.async_get(self.hass).issues
+            if domain == DOMAIN and i_id.startswith(prefix) and i_id not in wanted
+        ]:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        for issue_id, item in wanted.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=f"advice_{item.key}",
+                translation_placeholders={"title": self.config_entry.title, **item.placeholders},
+            )
 
     def _build_hours(
         self,
@@ -469,6 +532,9 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 ts = _ts(row["start"])
                 if entity_id in temp_ids and row.get("mean") is not None:
                     setattr(record(ts), temp_ids[entity_id], float(row["mean"]))
+                elif temp_ids.get(entity_id) == "sun" and row.get("change") is not None:
+                    # a PV energy meter instead of a power sensor
+                    record(ts).sun = max(0.0, float(row["change"]))
                 if entity_id in energy_ids and row.get("change") is not None:
                     # Meter resets show up as negative changes: ignore them.
                     change = float(row["change"])

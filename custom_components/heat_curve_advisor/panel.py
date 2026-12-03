@@ -194,6 +194,7 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "params_old": rec.params_old,
             "params_new": rec.params_new,
             "cost_pct": rec.cost_pct,
+            "cost_source": rec.cost_source,
             "room": rec.room,
             "reasons": rec.reasons,
         },
@@ -217,6 +218,32 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "quality": building.quality,
             "days": building.fit.n,
         },
+        "efficiency": _efficiency(res),
+        "sun": {"configured": bool(conf.get("sun")), "days": res.sunny_days if res else 0},
+    }
+
+
+def _efficiency(res: Any) -> dict[str, Any] | None:
+    eff = getattr(res, "efficiency", None)
+    if eff is None:
+        return None
+    cop = eff.cop
+    return {
+        "cop_at_0": _r(cop.at(0.0), 2) if cop else None,
+        "cop_pct_per_k": _r(cop.pct_per_k, 1) if cop else None,
+        "cop_quality": cop.quality if cop else None,
+        "cop_days": cop.fit.n if cop else 0,
+        "cop_line": [_r(cop.fit.intercept, 3), _r(cop.fit.slope, 4)] if cop else None,
+        "cop_range": [_r(cop.fit.x_min, 1), _r(cop.fit.x_max, 1)] if cop else None,
+        "cop_points": cop.points if cop else [],
+        "cop_period": eff.cop_period,
+        "cop_dhw": eff.cop_dhw,
+        "dhw_share": eff.dhw_share_heat,
+        "spread": eff.spread,
+        "spread_hours": eff.spread_hours,
+        "starts_per_day": eff.starts_per_day,
+        "runtime_minutes": eff.runtime_minutes,
+        "cost_per_k": eff.cost_per_k,
     }
 
 

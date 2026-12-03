@@ -11,6 +11,7 @@ import re
 
 TEMP_UNITS = {"°C", "°F", "K"}
 ENERGY_UNITS = {"kWh", "Wh", "MWh"}
+SUN_UNITS = {"W", "kW", "W/m²"}
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,20 @@ PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
             Rule(r"(consum|strom|elec).*(dhw|warmwasser|hot_water)", 50),
         ],
     ),
+    "compressor": (
+        "binary",
+        [
+            Rule(r"boiler_hpcompon", 95),  # EMS-ESP
+            Rule(r"compressor|verdichter|kompressor", 60),
+        ],
+    ),
+    "sun": (
+        "sun",
+        [
+            Rule(r"irradiance|strahlung|globalstrahlung|solar_rad", 70),
+            Rule(r"(pv|solar|photovoltai).*(power|leistung)|(power|leistung).*(pv|solar)", 60),
+        ],
+    ),
 }
 
 NOT_A_ROOM = re.compile(
@@ -125,6 +140,15 @@ UNHEATED_BELOW = 16.0
 
 
 def _eligible(kind: str, e: EntityInfo) -> bool:
+    if kind == "binary":
+        return e.entity_id.startswith("binary_sensor.")
+    if e.entity_id.startswith("binary_sensor."):
+        return False
+    if kind == "sun":
+        # measured values only, no forecasts
+        return (e.unit in SUN_UNITS or e.device_class in ("power", "irradiance")) and not re.search(
+            r"forecast|prognose|open_meteo|solcast|next_hour|tomorrow|morgen", e.entity_id
+        )
     if kind == "temp":
         return e.unit in TEMP_UNITS or e.device_class == "temperature"
     if kind == "energy":

@@ -32,6 +32,7 @@ class Recommendation:
     params_new: dict[str, float] = field(default_factory=dict)
     cost_pct: float = 0.0
     room: str | None = None  # for room_level
+    cost_source: str = "rule"  # rule (2.5 %/K) | own (from the user's COP data)
     reasons: list[str] = field(default_factory=list)
 
 

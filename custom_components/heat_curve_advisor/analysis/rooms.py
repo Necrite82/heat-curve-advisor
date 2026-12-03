@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 from .data import HourRecord, exclusion_reason
 from .regression import robust_linear_fit
 
 # Room behaviour is not extrapolated further than this beyond the data (K).
 MAX_EXTRAPOLATION = 5.0
+# Nights after a sunny day count only this much: rooms still carry the
+# day's solar gains and look warmer than the heating makes them.
+SUN_WEIGHT = 0.3
+# A day is sunny if its solar sum reaches this share of a clear day
+# (90th percentile of the days in the data, so the unit does not matter).
+SUNNY_SHARE = 0.5
 
 
 @dataclass(frozen=True)
@@ -34,6 +41,7 @@ class RoomResult:
     quality: str
     x_min: float = 0.0  # outdoor range covered by the data
     x_max: float = 0.0
+    sun_hours: int = 0  # night hours down-weighted after sunny days
 
     def predict(self, t_out: float) -> float:
         """Expected night temperature at an outdoor temperature."""
@@ -60,6 +68,28 @@ def is_night(hour: int, start: int, end: int) -> bool:
     return hour >= start or hour < end
 
 
+def sunny_days(hours: list[HourRecord]) -> set[date]:
+    """Days with high solar yield, from an optional PV / irradiance sensor."""
+    sums: dict[date, list[float]] = {}
+    for rec in hours:
+        if rec.sun is not None:
+            sums.setdefault(rec.local_date, []).append(max(0.0, rec.sun))
+    totals = {d: sum(v) for d, v in sums.items() if len(v) >= 12}
+    if len(totals) < 5:
+        return set()
+    ranked = sorted(totals.values())
+    clear = ranked[min(len(ranked) - 1, int(len(ranked) * 0.9))]
+    if clear <= 0:
+        return set()
+    return {d for d, total in totals.items() if total >= SUNNY_SHARE * clear}
+
+
+def _after_sunny_day(rec: HourRecord, night_end: int, sunny: set[date]) -> bool:
+    """The night hour belongs to the night following a sunny day."""
+    day = rec.local_date - timedelta(days=1) if rec.local_hour < night_end else rec.local_date
+    return day in sunny
+
+
 def analyse_rooms(
     hours: list[HourRecord],
     rooms: list[RoomConfig],
@@ -67,11 +97,16 @@ def analyse_rooms(
     night_end: int = 6,
     max_valid: float = 24.0,
 ) -> list[RoomResult]:
-    """Fit each room's night temperature against outdoor temperature."""
+    """Fit each room's night temperature against outdoor temperature.
+
+    Nights after sunny days are down-weighted (needs a sun sensor).
+    """
+    sunny = sunny_days(hours)
     results: list[RoomResult] = []
     for room in rooms:
         xs: list[float] = []
         ys: list[float] = []
+        ws: list[float] = []
         for rec in hours:
             if not is_night(rec.local_hour, night_start, night_end):
                 continue
@@ -82,11 +117,12 @@ def analyse_rooms(
                 continue
             xs.append(rec.outdoor)  # type: ignore[arg-type]
             ys.append(value)
+            ws.append(SUN_WEIGHT if _after_sunny_day(rec, night_end, sunny) else 1.0)
         if len(xs) < 12:
             continue
-        mean = sum(ys) / len(ys)
+        mean = sum(y * w for y, w in zip(ys, ws, strict=False)) / sum(ws)
         span = max(xs) - min(xs)
-        fit = robust_linear_fit(xs, ys) if span >= 3 and len(xs) >= 24 else None
+        fit = robust_linear_fit(xs, ys, ws) if span >= 3 and len(xs) >= 24 else None
         if fit is not None and fit.r2 >= 0.2 and span >= 5 and fit.n >= 48:
             quality = "good"
         elif fit is not None:
@@ -103,6 +139,7 @@ def analyse_rooms(
                 quality=quality,
                 x_min=min(xs),
                 x_max=max(xs),
+                sun_hours=sum(1 for w in ws if w < 1.0),
             )
         )
     return results

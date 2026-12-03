@@ -92,10 +92,32 @@ def _rec_attrs(res: AnalysisResult) -> dict[str, Any]:
         "parameters_old": rec.params_old,
         "parameters_new": rec.params_new,
         "cost_change_percent": rec.cost_pct,
+        "cost_source": rec.cost_source,
         "room": rec.room,
         "reasons": rec.reasons,
         "notes": res.notes,
     }
+
+
+def _cop_attrs(res: AnalysisResult) -> dict[str, Any]:
+    e = res.efficiency
+    if e is None or e.cop is None:
+        return {}
+    return {
+        "quality": e.cop.quality,
+        "days": e.cop.fit.n,
+        "r2": round(e.cop.fit.r2, 2),
+        "change_percent_per_k": round(e.cop.pct_per_k, 1),
+        "outdoor_min": round(e.cop.fit.x_min, 1),
+        "outdoor_max": round(e.cop.fit.x_max, 1),
+        "period_heating": e.cop_period,
+        "period_hot_water": e.cop_dhw,
+        "cost_per_k_flow_percent": _r(e.cost_per_k * 100, 1) if e.cost_per_k else None,
+    }
+
+
+def _eff(fn: Callable[[Any], Any]) -> Callable[[AnalysisResult], Any]:
+    return lambda r: fn(r.efficiency) if r.efficiency is not None else None
 
 
 def _load(t: float) -> Callable[[AnalysisResult], Any]:
@@ -171,6 +193,46 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
         options=["ok", "change", "room_level", "observing", "insufficient_data"],
         value_fn=lambda r: r.recommendation.status,
         attrs_fn=_rec_attrs,
+    ),
+    HeatCurveSensorDescription(
+        key="cop_at_0",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=2,
+        value_fn=_eff(lambda e: _r(e.cop.at(0.0)) if e.cop else None),
+        attrs_fn=_cop_attrs,
+    ),
+    HeatCurveSensorDescription(
+        key="spread",
+        device_class=SensorDeviceClass.TEMPERATURE_DELTA,
+        native_unit_of_measurement=UnitOfTemperature.KELVIN,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=_eff(lambda e: e.spread),
+        attrs_fn=lambda r: {"hours": r.efficiency.spread_hours} if r.efficiency else {},
+    ),
+    HeatCurveSensorDescription(
+        key="dhw_share",
+        native_unit_of_measurement="%",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=_eff(
+            lambda e: _r(e.dhw_share_heat * 100, 1) if e.dhw_share_heat is not None else None
+        ),
+        attrs_fn=lambda r: {
+            "share_of_electricity_percent": _r(r.efficiency.dhw_share_elec * 100, 1)
+            if r.efficiency and r.efficiency.dhw_share_elec is not None
+            else None
+        },
+    ),
+    HeatCurveSensorDescription(
+        key="starts_per_day",
+        native_unit_of_measurement="1/d",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        value_fn=_eff(lambda e: e.starts_per_day),
+        attrs_fn=lambda r: (
+            {"mean_runtime_minutes": r.efficiency.runtime_minutes} if r.efficiency else {}
+        ),
     ),
     HeatCurveSensorDescription(
         key="data_hours",

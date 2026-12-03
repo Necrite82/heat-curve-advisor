@@ -10,6 +10,7 @@ from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -120,6 +121,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     integration's own storage is only removed once that file exists.
     """
     shutdown = hass.data.get(SHUTDOWN_KEY, {}).pop(entry.entry_id, None) or {}
+    registry = ir.async_get(hass)
+    for domain, issue_id in list(registry.issues):
+        if domain == DOMAIN and entry.entry_id in issue_id:
+            ir.async_delete_issue(hass, DOMAIN, issue_id)
     store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
     data = await store.async_load() or {}
     baseline = data.get("baseline")
