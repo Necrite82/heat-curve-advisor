@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" alt="" width="96" align="right">
+
 # Heat Curve Advisor (Heizkurven-Assistent)
 
 > ⚠️ **Beta – use at your own risk.** Install via HACS/Marketplace as a custom repository (see below).
