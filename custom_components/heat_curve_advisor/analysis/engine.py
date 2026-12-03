@@ -8,12 +8,14 @@ from datetime import datetime, timedelta
 from .building import BuildingResult, analyse_building
 from .curve_fit import MeasuredCurve, analyse_curve
 from .curves import CurveModel
-from .data import HourRecord, aggregate_days, exclusion_reason
+from .data import MIN_HEATING_FLOW, HourRecord, aggregate_days, exclusion_reason
 from .recommendation import WAIT_DAYS, Recommendation, recommend
 from .rooms import RoomConfig, RoomResult, analyse_rooms, bottleneck
 
 # Hours of data needed after a curve change before recommending again.
 MIN_HOURS_AFTER_CHANGE = 72
+# Measured points handed to the frontend chart (evenly thinned out).
+MAX_CHART_POINTS = 400
 
 
 @dataclass
@@ -42,6 +44,26 @@ class AnalysisResult:
     hours_total: int
     hours_used_from: datetime | None
     notes: list[str] = field(default_factory=list)
+    # (outdoor, flow target) of usable heating hours, for the chart
+    points: list[tuple[float, float]] = field(default_factory=list)
+    # usable hours since the start of the current data window / needed
+    progress_hours: int = 0
+    progress_needed: int = MIN_HOURS_AFTER_CHANGE
+
+
+def chart_points(hours: list[HourRecord]) -> list[tuple[float, float]]:
+    """Usable heating hours as (outdoor, flow target), at most MAX_CHART_POINTS."""
+    pts = [
+        (round(h.outdoor, 2), round(h.flow_target, 2))  # type: ignore[arg-type]
+        for h in hours
+        if not exclusion_reason(h)
+        and h.flow_target is not None
+        and h.flow_target >= MIN_HEATING_FLOW
+    ]
+    if len(pts) <= MAX_CHART_POINTS:
+        return pts
+    step = len(pts) / MAX_CHART_POINTS
+    return [pts[int(i * step)] for i in range(MAX_CHART_POINTS)]
 
 
 def run_analysis(
@@ -65,9 +87,11 @@ def run_analysis(
     used = [h for h in hours if data_from is None or h.start >= data_from]
     used_from = data_from
     collecting = False
+    window_start = data_from
     if last_change is not None:
         settle = timedelta(days=WAIT_DAYS.get(config.emitter, 3))
         start = last_change + settle
+        window_start = start if data_from is None else max(start, data_from)
         after = [h for h in used if h.start >= start]
         usable = sum(1 for h in after if not exclusion_reason(h))
         if usable >= MIN_HOURS_AFTER_CHANGE:
@@ -100,6 +124,8 @@ def run_analysis(
         data_ok,
         collecting,
     )
+    window = [h for h in hours if window_start is None or h.start >= window_start]
+    progress = sum(1 for h in window if not exclusion_reason(h))
     return AnalysisResult(
         building=building,
         curve=curve,
@@ -109,4 +135,6 @@ def run_analysis(
         hours_total=len(hours),
         hours_used_from=used_from,
         notes=notes,
+        points=chart_points(used),
+        progress_hours=progress,
     )

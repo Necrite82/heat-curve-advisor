@@ -125,3 +125,11 @@ def test_room_values_are_not_extrapolated_to_minus_10():
     assert room_a.x_min >= 2.0
     assert room_a.cold_point() == pytest.approx(room_a.x_min - 5.0)
     assert room_a.cold_point() > -10
+
+
+def test_chart_points_are_thinned_and_progress_counted():
+    hours = make_hours(days=40)
+    cfg = AnalysisConfig(rooms=ROOMS, max_flow=65)
+    res = run_analysis(hours, cfg, now=START + timedelta(days=40))
+    assert 0 < len(res.points) <= 400
+    assert res.progress_hours > 0

@@ -1,0 +1,212 @@
+"""Sidebar panel "Heat Curve Advisor" and the websocket command feeding it.
+
+The panel only reads. The one action it offers ("I changed the curve")
+presses the integration's own button entity.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from homeassistant.components import frontend, panel_custom, websocket_api
+from homeassistant.components.http import StaticPathConfig
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.loader import async_get_integration
+import voluptuous as vol
+
+from .analysis.curves import MODELS
+from .const import (
+    CONF_CURVE_MODEL,
+    CONF_DATA_FROM,
+    CONF_FLOW_TARGET,
+    CONF_MAX_FLOW,
+    CONF_OUTDOOR,
+    CONF_OUTDOOR_DAMPED,
+    CONF_ROOM_EXTRA_HEAT,
+    CONF_ROOM_TARGET,
+    CONF_ROOM_WEIGHT,
+    CONF_ROOMS,
+    DOMAIN,
+)
+
+PANEL_URL = "heat-curve-advisor"
+STATIC_URL = "/heat_curve_advisor_static"
+ELEMENT = "heat-curve-advisor-panel"
+DATA_KEY = f"{DOMAIN}_panel"
+
+
+async def async_setup_panel(hass: HomeAssistant) -> None:
+    """Register static files, websocket command (once) and the sidebar panel."""
+    state = hass.data.setdefault(DATA_KEY, {"static": False, "panel": False})
+    if not state["static"]:
+        websocket_api.async_register_command(hass, ws_data)
+        state["static"] = True
+    # Without web server or frontend (e.g. minimal test setups) there is no
+    # sidebar; the sensors work regardless.
+    if state["panel"] or getattr(hass, "http", None) is None:
+        return
+    if "frontend" not in hass.config.components:
+        return
+    if not state.get("files"):
+        await hass.http.async_register_static_paths(
+            [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
+        )
+        state["files"] = True
+    integration = await async_get_integration(hass, DOMAIN)
+    title = "Heizkurven-Assistent" if hass.config.language == "de" else "Heat Curve Advisor"
+    await panel_custom.async_register_panel(
+        hass,
+        webcomponent_name=ELEMENT,
+        frontend_url_path=PANEL_URL,
+        sidebar_title=title,
+        sidebar_icon="mdi:home-thermometer-outline",
+        module_url=f"{STATIC_URL}/{ELEMENT}.js?v={integration.version}",
+        require_admin=False,
+        config={},
+    )
+    state["panel"] = True
+
+
+@callback
+def async_remove_panel_if_unused(hass: HomeAssistant) -> None:
+    """Remove the sidebar entry when the last config entry is unloaded."""
+    loaded = [
+        e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
+    ]
+    state = hass.data.get(DATA_KEY)
+    if loaded or not state or not state["panel"]:
+        return
+    frontend.async_remove_panel(hass, PANEL_URL)
+    state["panel"] = False
+
+
+def _entity_id(hass: HomeAssistant, domain: str, entry: ConfigEntry, key: str) -> str | None:
+    return er.async_get(hass).async_get_entity_id(domain, DOMAIN, f"{entry.entry_id}_{key}")
+
+
+def _r(value: float | None, digits: int = 2) -> float | None:
+    return None if value is None else round(value, digits)
+
+
+def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
+    """Everything the panel shows for one config entry (JSON-serialisable)."""
+    coordinator = entry.runtime_data
+    conf = coordinator.conf
+    res = coordinator.data
+    manager = coordinator.virtual
+
+    model_key = conf.get(CONF_CURVE_MODEL)
+    model_cls = MODELS.get(model_key or "")
+    params = dict(coordinator.current_params)
+    free: list[dict[str, Any]] = []
+    if model_cls is not None:
+        model = model_cls(params)
+        params = dict(model.params)
+        for key in model_cls.free:
+            spec = model.spec(key)
+            free.append({"key": key, "min": spec.minimum, "max": spec.maximum, "step": spec.step})
+
+    results = {r.config.room_id: r for r in (res.rooms if res else [])}
+    bottleneck_id = res.bottleneck.config.room_id if res and res.bottleneck else None
+    rooms = []
+    for entity_id, room in conf.get(CONF_ROOMS, {}).items():
+        r = results.get(entity_id)
+        rooms.append(
+            {
+                "entity_id": entity_id,
+                "name": room.get("name", entity_id),
+                "target": room.get(CONF_ROOM_TARGET, 21.0),
+                "weight": room.get(CONF_ROOM_WEIGHT, 1.0),
+                "extra_heat": bool(room.get(CONF_ROOM_EXTRA_HEAT)),
+                "bottleneck": entity_id == bottleneck_id,
+                "slope": _r(r.slope) if r else None,
+                "judged_at": _r(r.cold_point(), 1) if r else None,
+                "deviation_cold": _r(r.error(r.cold_point()), 1) if r else None,
+                "quality": r.quality if r else None,
+            }
+        )
+
+    rec = res.recommendation if res else None
+    building = res.building if res else None
+    curve = res.curve if res else None
+    return {
+        "entry_id": entry.entry_id,
+        "title": entry.title,
+        "mode": {
+            "write_configured": bool(manager and manager.target),
+            "writing": bool(manager and manager.target and manager.write_enabled),
+            "switch": _entity_id(hass, "switch", entry, "virtual_write"),
+        },
+        "entities": {
+            "outdoor": conf.get(CONF_OUTDOOR_DAMPED) or conf.get(CONF_OUTDOOR),
+            "flow_target": conf.get(CONF_FLOW_TARGET),
+            "curve_changed": _entity_id(hass, "button", entry, "curve_changed"),
+            "recalculate": _entity_id(hass, "button", entry, "recalculate"),
+            "virtual": _entity_id(hass, "sensor", entry, "virtual_room_temperature"),
+        },
+        "curve": {
+            "model": model_key if model_cls else None,
+            "params": params,
+            "free": free,
+            "max_flow": conf.get(CONF_MAX_FLOW),
+            "measured": None
+            if curve is None
+            else {
+                "intercept": _r(curve.fit.intercept),
+                "slope": _r(curve.slope, 3),
+                "r2": _r(curve.fit.r2),
+                "quality": curve.quality,
+                "x_min": _r(curve.fit.x_min, 1),
+                "x_max": _r(curve.fit.x_max, 1),
+            },
+            "points": res.points if res else [],
+        },
+        "recommendation": None
+        if rec is None
+        else {
+            "status": rec.status,
+            "kind": rec.kind,
+            "d_warm": rec.d_warm,
+            "d_cold": rec.d_cold,
+            "params_old": rec.params_old,
+            "params_new": rec.params_new,
+            "cost_pct": rec.cost_pct,
+            "room": rec.room,
+            "reasons": rec.reasons,
+        },
+        "progress": {
+            "hours": res.progress_hours if res else 0,
+            "needed": res.progress_needed if res else 72,
+            "last_change": coordinator.last_change.isoformat() if coordinator.last_change else None,
+            "data_from": conf.get(CONF_DATA_FROM),
+        },
+        "rooms": rooms,
+        "building": None
+        if building is None
+        else {
+            "heat_loss": _r(building.heat_loss_kw_per_k, 3),
+            "heating_limit": _r(building.heating_limit, 1),
+            "load_m10": _r(building.heat_load(-10), 1),
+            "load_m15": _r(building.heat_load(-15), 1),
+            "load_m20": _r(building.heat_load(-20), 1),
+            "quality": building.quality,
+            "days": building.fit.n,
+        },
+    }
+
+
+@websocket_api.websocket_command({vol.Required("type"): f"{DOMAIN}/data"})
+@callback
+def ws_data(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the panel data of all loaded entries."""
+    entries = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.state is ConfigEntryState.LOADED and getattr(e, "runtime_data", None)
+    ]
+    connection.send_result(msg["id"], {"entries": [entry_data(hass, e) for e in entries]})

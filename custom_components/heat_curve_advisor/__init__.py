@@ -14,6 +14,7 @@ from .const import (
     CONF_VIRTUAL_WRITE,
 )
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
+from .panel import async_remove_panel_if_unused, async_setup_panel
 from .virtual import VirtualRoomManager
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
@@ -43,6 +44,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
 
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    await async_setup_panel(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -53,4 +55,8 @@ async def _async_reload(hass: HomeAssistant, entry: HeatCurveConfigEntry) -> Non
 
 async def async_unload_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) -> bool:
     """Unload a config entry."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        # The entry still counts as loaded here; remove the panel afterwards.
+        hass.loop.call_soon(async_remove_panel_if_unused, hass)
+    return unloaded

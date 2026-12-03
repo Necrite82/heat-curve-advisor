@@ -208,3 +208,25 @@ async def test_virtual_write_stop_value_and_failure(hass: HomeAssistant) -> None
     issues = ir.async_get(hass).issues
     assert any(i[1].startswith("virtual_write_failed_") for i in issues)
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_panel_data_websocket(hass: HomeAssistant, hass_ws_client) -> None:
+    """The panel's websocket command returns curve, rooms and mode."""
+    _states(hass)
+    client = await hass_ws_client(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    await client.send_json({"id": 1, "type": "heat_curve_advisor/data"})
+    msg = await client.receive_json()
+    assert msg["success"]
+    data = msg["result"]["entries"][0]
+    assert data["curve"]["model"] == "buderus"
+    assert {f["key"] for f in data["curve"]["free"]} == {"offset", "design"}
+    assert data["mode"]["write_configured"] is False
+    assert data["rooms"][0]["entity_id"] == "sensor.room_1"
+    assert data["entities"]["curve_changed"].startswith("button.")
+    assert data["recommendation"]["status"] == "insufficient_data"
+    assert await hass.config_entries.async_unload(entry.entry_id)
