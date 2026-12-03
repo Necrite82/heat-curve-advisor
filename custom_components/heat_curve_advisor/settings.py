@@ -301,3 +301,92 @@ def ws_update(
         return
     hass.config_entries.async_update_entry(entry, options=conf)
     connection.send_result(msg["id"], {"saved": True, "errors": {}})
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/restore_preview", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@callback
+def ws_restore_preview(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """What restoring the original settings would change (nothing is written)."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Entry not loaded")
+        return
+    coordinator = entry.runtime_data
+    actions, skipped = coordinator.plan_restore()
+    connection.send_result(
+        msg["id"],
+        {
+            "baseline_ts": (coordinator.baseline or {}).get("ts"),
+            "actions": [
+                {"entity_id": a.entity_id, "current": a.current, "baseline": a.baseline}
+                for a in actions
+            ],
+            "skipped": skipped,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/restore_apply",
+        vol.Required("entry_id"): str,
+        vol.Required("actions"): [dict],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_restore_apply(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Write exactly the previewed values (each skipped if it changed since)."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Entry not loaded")
+        return
+    coordinator = entry.runtime_data
+    shown = {a.get("entity_id"): str(a.get("current")) for a in msg["actions"]}
+    actions, _ = coordinator.plan_restore()
+    # Only what the user saw; an entity whose value changed since is skipped
+    # by async_restore (it compares with the previewed value).
+    previewed = [a for a in actions if a.entity_id in shown]
+    previewed = [
+        type(a)(a.entity_id, a.domain, a.service, a.data, shown[a.entity_id], a.baseline)
+        for a in previewed
+    ]
+    done, skipped, failed = await coordinator.async_restore(previewed)
+    connection.send_result(
+        msg["id"],
+        {
+            "done": [{"entity_id": a.entity_id, "baseline": a.baseline} for a in done],
+            "skipped": skipped,
+            "failed": failed,
+        },
+    )
+
+
+@websocket_api.websocket_command(
+    {vol.Required("type"): f"{DOMAIN}/stop_automatic", vol.Required("entry_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+async def ws_stop_automatic(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Switch automatic mode off (writes the stop value) and keep it off."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Entry not loaded")
+        return
+    coordinator = entry.runtime_data
+    if coordinator.virtual is not None:
+        await coordinator.virtual.async_set_write(False)
+    conf = dict(coordinator.conf)
+    if conf.get(CONF_VIRTUAL_WRITE):
+        conf[CONF_VIRTUAL_WRITE] = False
+        hass.config_entries.async_update_entry(entry, options=conf)
+    connection.send_result(msg["id"], {"stopped": True})

@@ -65,6 +65,19 @@ const T = {
     s_backup: "8 · Sicherung deiner Heizungseinstellungen",
     s_backup_i: "Bei der Installation hat der Assistent alle Einstellungen deines Reglers gespeichert (Ausgangswerte). Sie werden nie automatisch überschrieben. Ansehen, neu speichern und wiederherstellen kannst du sie im Einstellungsmenü der Integration – dort mit Vorschau und ausdrücklicher Bestätigung.",
     backup_ts: "Gespeichert am", open_options: "Zum Einstellungsmenü der Integration",
+    s_remove: "9 · Integration entfernen",
+    s_remove_i: "Willst du den Heizkurven-Assistenten entfernen? Entscheide zuerst, was mit deinen Heizungseinstellungen passieren soll. Eine eingeschaltete Automatik wird dabei zuerst ausgeschaltet.",
+    rm_restore: "Auf den Stand vor der Installation zurücksetzen",
+    rm_restore_h: "Alle gesicherten Ausgangswerte werden nach einer Vorschau und deiner Bestätigung in die Regelung zurückgeschrieben.",
+    rm_keep: "So lassen, wie es jetzt ist",
+    rm_keep_h: "An der Heizung wird nichts geändert – zum Beispiel, wenn du die optimierte Kurve behalten willst.",
+    rm_preview: "Das würde zurückgeschrieben ({ts}):", rm_nothing: "Alle Werte entsprechen bereits dem Stand vor der Installation – es gibt nichts zurückzusetzen.",
+    rm_warning: "⚠️ Damit werden Werte in deine Heizungsregelung geschrieben. Prüfe danach deine Heizung. Auf eigenes Risiko und ohne Gewähr; geschrieben wird nur, was hier steht – hat sich ein Wert inzwischen geändert, wird er übersprungen.",
+    rm_skipped: "Nicht möglich:", rm_confirm: "Ja, diese Werte in meine Heizungsregelung schreiben (auf eigenes Risiko)",
+    rm_apply: "Jetzt zurücksetzen", rm_back: "Zurück",
+    rm_written: "Zurückgeschrieben:", rm_failed: "Nicht geschrieben:",
+    rm_done: "Fertig. Zum Entfernen: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen. Beim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung – an der Heizung ändert das Löschen selbst nichts.",
+    rm_open: "Zur Integrationsseite (dort „Löschen“)",
     err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", accept_required: "Bitte den Warnhinweis bestätigen" },
   },
   en: {
@@ -114,6 +127,19 @@ const T = {
     status: "Status now", st_value: "Virtual room sensor", st_reported: "Last room report", st_written: "Last written", st_stop: "Stop value", st_off: "Automatic off – nothing is written.",
     s_backup: "8 · Backup of your heating settings", s_backup_i: "At installation the advisor saved all settings of your controller (original settings). They are never overwritten automatically. View, renew and restore them in the integration's settings menu – with preview and explicit confirmation.",
     backup_ts: "Saved on", open_options: "Open the integration's settings menu",
+    s_remove: "9 · Remove the integration",
+    s_remove_i: "Want to remove the Heat Curve Advisor? First decide what should happen to your heating settings. Automatic mode is switched off first.",
+    rm_restore: "Restore the settings from before installation",
+    rm_restore_h: "All saved original settings are written back to the controller after a preview and your confirmation.",
+    rm_keep: "Keep everything as it is",
+    rm_keep_h: "Nothing is changed on the heating – e.g. if you want to keep the optimised curve.",
+    rm_preview: "This would be written back ({ts}):", rm_nothing: "All values already match the settings from before installation – nothing to restore.",
+    rm_warning: "⚠️ This writes values into your heating controller. Check your heating afterwards. At your own risk and without warranty; only what is listed here is written – a value that changed meanwhile is skipped.",
+    rm_skipped: "Not possible:", rm_confirm: "Yes, write these values to my heating controller (at my own risk)",
+    rm_apply: "Restore now", rm_back: "Back",
+    rm_written: "Written back:", rm_failed: "Not written:",
+    rm_done: "Done. To remove: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete. On deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification – deleting itself changes nothing on the heating.",
+    rm_open: "Open the integration page (then \u201cDelete\u201d)",
     err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", accept_required: "Please confirm the warning" },
   },
 };
@@ -146,6 +172,10 @@ export const SETTINGS_CSS = `
 .sx .warn{border-left:4px solid var(--warm);background:color-mix(in srgb,var(--warm) 8%,transparent);padding:10px 12px;border-radius:8px;font-size:14px;margin:8px 0}
 .sx .rules{font-size:13px;color:var(--mute);margin:8px 0}
 .sx .stat{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
+.sx .choice{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin:8px 0}
+.sx .choice button{text-align:left;display:block;padding:14px;border-radius:14px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;cursor:pointer;min-height:44px}
+.sx .choice button b{display:block;margin-bottom:4px}.sx .choice button span{font-size:13px;color:var(--mute)}
+.sx ul.chg{margin:6px 0 10px;padding-left:20px;font-size:14px}
 .sx .savebar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}
 .sx .savebar .msg{flex:1;font-size:14px}
 @media(max-width:700px){.sx .f{grid-template-columns:minmax(0,1fr)}.sx .row{grid-template-columns:minmax(0,1fr) 72px 60px 64px 92px}}
@@ -251,11 +281,49 @@ export class HcaSettings {
         <div class="stat"><span>${esc(t.backup_ts)}</span><b>${esc(dt(c.baseline_ts))}</b></div>
         <a class="btn ghost" href="/config/integrations/integration/heat_curve_advisor">${esc(t.open_options)}</a>
       </section>
+      <section><h3>${esc(t.s_remove)}</h3><p class="si">${esc(t.s_remove_i)}</p><div id="rm">${this.removeView()}</div></section>
       <div class="savebar"><span class="msg">${esc(this.msg || (this.dirty ? t.unsaved : ""))}</span>
         <button class="btn ghost small" id="discard" ${this.dirty ? "" : "disabled"}>${esc(t.discard)}</button>
         <button class="btn small" id="save" ${this.dirty ? "" : "disabled"}>${esc(t.save)}</button></div>
     </div>`;
     this.bind();
+  }
+
+  removeView() {
+    const t = this.t, r = this.rm || { step: "start" };
+    const list = (items, fn) => `<ul class="chg">${items.map(fn).join("")}</ul>`;
+    if (r.step === "start") return `<div class="choice"><button id="rmRestore"><b>${esc(t.rm_restore)}</b><span>${esc(t.rm_restore_h)}</span></button><button id="rmKeep"><b>${esc(t.rm_keep)}</b><span>${esc(t.rm_keep_h)}</span></button></div>`;
+    if (r.step === "preview") {
+      const p = r.preview, ts = p.baseline_ts ? new Date(p.baseline_ts).toLocaleString(this.hass.language) : "–";
+      const skipped = Object.entries(p.skipped || {});
+      return `${p.actions.length ? `<p>${esc(t.rm_preview.replace("{ts}", ts))}</p>${list(p.actions, (a) => `<li>${esc(a.entity_id)}: ${esc(a.current)} → <b>${esc(a.baseline)}</b></li>`)}` : `<p>${esc(t.rm_nothing)}</p>`}
+        ${skipped.length ? `<p class="h">${esc(t.rm_skipped)}</p>${list(skipped, ([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`)}` : ""}
+        ${p.actions.length ? `<div class="warn">${esc(t.rm_warning)}</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rmOk"> ${esc(t.rm_confirm)}</label>` : ""}
+        <button class="btn ghost small" id="rmBack">${esc(t.rm_back)}</button>${p.actions.length ? `<button class="btn small" id="rmApply" disabled>${esc(t.rm_apply)}</button>` : `<button class="btn small" id="rmKeep">${esc(t.rm_keep)}</button>`}`;
+    }
+    const res = r.result;
+    return `${res ? `${res.done.length ? `<p>${esc(t.rm_written)}</p>${list(res.done, (a) => `<li>${esc(a.entity_id)} → <b>${esc(a.baseline)}</b></li>`)}` : ""}${Object.keys({ ...res.skipped, ...res.failed }).length ? `<p class="h">${esc(t.rm_failed)}</p>${list(Object.entries({ ...res.skipped, ...res.failed }), ([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`)}` : ""}` : ""}
+      <p>${esc(t.rm_done)}</p><a class="btn" href="/config/integrations/integration/heat_curve_advisor">${esc(t.rm_open)}</a>`;
+  }
+
+  bindRemove() {
+    const h = this.host, box = h.querySelector("#rm");
+    const show = () => { box.innerHTML = this.removeView(); this.bindRemove(); };
+    const stop = () => this.hass.callWS({ type: "heat_curve_advisor/stop_automatic", entry_id: this.entryId }).catch(() => {});
+    const q = (id) => box.querySelector(id);
+    if (q("#rmRestore")) q("#rmRestore").onclick = async () => {
+      await stop();
+      const preview = await this.hass.callWS({ type: "heat_curve_advisor/restore_preview", entry_id: this.entryId });
+      this.rm = { step: "preview", preview }; show();
+    };
+    if (q("#rmKeep")) q("#rmKeep").onclick = async () => { await stop(); this.rm = { step: "done" }; show(); };
+    if (q("#rmBack")) q("#rmBack").onclick = () => { this.rm = { step: "start" }; show(); };
+    if (q("#rmOk")) q("#rmOk").onchange = (e) => { q("#rmApply").disabled = !e.target.checked; };
+    if (q("#rmApply")) q("#rmApply").onclick = async () => {
+      q("#rmApply").disabled = true;
+      const result = await this.hass.callWS({ type: "heat_curve_advisor/restore_apply", entry_id: this.entryId, actions: this.rm.preview.actions });
+      this.rm = { step: "done", result }; show();
+    };
   }
 
   set(path, value) {
@@ -265,6 +333,7 @@ export class HcaSettings {
   }
   bind() {
     const h = this.host, t = this.t;
+    this.bindRemove();
     const bar = () => { const d = this.dirty; h.querySelector("#save").disabled = !d; h.querySelector("#discard").disabled = !d; h.querySelector(".savebar .msg").textContent = this.msg || (d ? t.unsaved : ""); };
     h.querySelectorAll("[data-k]").forEach((el) => {
       el.addEventListener("change", () => {

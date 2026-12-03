@@ -272,3 +272,56 @@ async def test_settings_websocket(hass: HomeAssistant, hass_ws_client) -> None:
     assert entry.options["max_flow"] == 60
     assert entry.options["rooms"]["sensor.room_1"]["target"] == 20
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_remove_keeps_heating_and_saves_backup(hass: HomeAssistant, tmp_path) -> None:
+    """Deleting writes nothing, saves the original settings and notifies."""
+    from unittest.mock import patch
+
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data.baseline is not None
+
+    with patch.object(hass.config, "path", lambda *p: str(tmp_path.joinpath(*p))):
+        assert await hass.config_entries.async_remove(entry.entry_id)
+        await hass.async_block_till_done()
+    files = list(tmp_path.glob("heat_curve_advisor_backup_*.json"))
+    assert len(files) == 1
+    assert '"design": 55' in files[0].read_text(encoding="utf-8")
+
+
+async def test_restore_websocket_writes_only_previewed(hass: HomeAssistant, hass_ws_client) -> None:
+    """Preview lists the change; apply writes exactly that value."""
+    from pytest_homeassistant_custom_component.common import async_mock_service
+
+    _states(hass)
+    calls = async_mock_service(hass, "number", "set_value")
+    client = await hass_ws_client(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    hass.states.async_set("number.hc1_designtemp", "58", {"min": 30, "max": 90, "step": 1})
+
+    await client.send_json(
+        {"id": 1, "type": "heat_curve_advisor/restore_preview", "entry_id": entry.entry_id}
+    )
+    msg = await client.receive_json()
+    actions = msg["result"]["actions"]
+    assert actions == [{"entity_id": "number.hc1_designtemp", "current": "58", "baseline": "55.0"}]
+
+    await client.send_json(
+        {
+            "id": 2,
+            "type": "heat_curve_advisor/restore_apply",
+            "entry_id": entry.entry_id,
+            "actions": actions,
+        }
+    )
+    msg = await client.receive_json()
+    assert msg["result"]["done"][0]["entity_id"] == "number.hc1_designtemp"
+    assert calls[-1].data == {"entity_id": "number.hc1_designtemp", "value": 55.0}
+    assert await hass.config_entries.async_unload(entry.entry_id)

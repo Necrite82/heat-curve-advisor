@@ -133,6 +133,7 @@
           "baseline": "Ausgangswerte (Sicherung)",
           "restore": "Ausgangswerte wiederherstellen",
           "undo_restore": "Letzte Wiederherstellung rückgängig",
+          "remove": "Integration entfernen …",
           "finish": "Speichern"
         }
       },
@@ -300,6 +301,17 @@
         "data": {
           "confirm": "Ja, diese Werte in meine Heizungsregelung schreiben"
         }
+      },
+      "remove": {
+        "title": "Integration entfernen",
+        "description": "Bevor du den Heizkurven-Assistenten löschst: Was soll mit deinen Heizungseinstellungen passieren?\n\n• Zurücksetzen: Die Ausgangswerte von vor der Installation werden nach einer Vorschau und deiner Bestätigung zurückgeschrieben.\n• Beibehalten: An der Heizung wird nichts geändert, z. B. wenn du die optimierte Kurve behalten willst.\n\nEine eingeschaltete Automatik wird in beiden Fällen zuerst ausgeschaltet.",
+        "data": {
+          "choice": "Heizungseinstellungen"
+        }
+      },
+      "remove_done": {
+        "title": "Bereit zum Entfernen",
+        "description": "Fertig. Speichere diesen Schritt, dann: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen.\n\nBeim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung. Das Löschen selbst ändert nichts an der Heizung."
       }
     },
     "error": {
@@ -328,6 +340,12 @@
         "vaillant": "Vaillant (Heizkurven-Zahl)",
         "points": "Zwei Punkte (Daikin, Panasonic, andere)",
         "none": "Unbekannt / nicht angeben"
+      }
+    },
+    "remove_choice": {
+      "options": {
+        "restore": "Auf den Stand vor der Installation zurücksetzen",
+        "keep": "So lassen, wie es jetzt ist"
       }
     }
   },

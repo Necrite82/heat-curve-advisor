@@ -419,6 +419,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self._room_queue = []
         self._restore_result: tuple[str, str] = ("-", "-")
         self._restore_plan: list[Any] = []
+        self._removing = False
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Main menu."""
@@ -432,7 +433,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         coordinator = self._coordinator()
         if coordinator is not None and coordinator.pre_restore:
             menu.append("undo_restore")
-        menu.append("finish")
+        menu += ["remove", "finish"]
         return self.async_show_menu(step_id="init", menu_options=menu)
 
     async def async_step_general(
@@ -676,6 +677,8 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
     ) -> ConfigFlowResult:
         """Report what was written and what not."""
         if user_input is not None:
+            if self._removing:
+                return await self.async_step_remove_done()
             return await self.async_step_init()
         done, problems = self._restore_result
         return self.async_show_form(
@@ -683,6 +686,37 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             data_schema=vol.Schema({}),
             description_placeholders={"done": done, "problems": problems},
         )
+
+    async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Guided removal: restore the original settings or keep the current ones."""
+        if user_input is not None:
+            self._removing = True
+            coordinator = self._coordinator()
+            # Automatic mode off first (writes the stop value if configured).
+            if coordinator is not None and coordinator.virtual is not None:
+                await coordinator.virtual.async_set_write(False)
+            self._data[CONF_VIRTUAL_WRITE] = False
+            if user_input["choice"] == "restore" and coordinator and coordinator.baseline:
+                return await self.async_step_restore()
+            return await self.async_step_remove_done()
+        return self.async_show_form(
+            step_id="remove",
+            data_schema=vol.Schema(
+                {
+                    vol.Required("choice", default="keep"): _select(
+                        ["restore", "keep"], "remove_choice"
+                    )
+                }
+            ),
+        )
+
+    async def async_step_remove_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Last step: explain how to delete; saving keeps automatic mode off."""
+        if user_input is not None:
+            return self.async_create_entry(data=self._data)
+        return self.async_show_form(step_id="remove_done", data_schema=vol.Schema({}))
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Save everything."""

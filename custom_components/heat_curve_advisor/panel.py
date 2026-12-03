@@ -31,7 +31,13 @@ from .const import (
     CONF_ROOMS,
     DOMAIN,
 )
-from .settings import ws_config, ws_update
+from .settings import (
+    ws_config,
+    ws_restore_apply,
+    ws_restore_preview,
+    ws_stop_automatic,
+    ws_update,
+)
 
 PANEL_URL = "heat-curve-advisor"
 STATIC_URL = "/heat_curve_advisor_static"
@@ -46,6 +52,8 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, ws_data)
         websocket_api.async_register_command(hass, ws_config)
         websocket_api.async_register_command(hass, ws_update)
+        for command in (ws_restore_preview, ws_restore_apply, ws_stop_automatic):
+            websocket_api.async_register_command(hass, command)
         state["static"] = True
     # Without web server or frontend (e.g. minimal test setups) there is no
     # sidebar; the sensors work regardless.

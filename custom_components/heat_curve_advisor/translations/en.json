@@ -133,6 +133,7 @@
           "baseline": "Original settings (backup)",
           "restore": "Restore original settings",
           "undo_restore": "Undo last restore",
+          "remove": "Remove the integration …",
           "finish": "Save"
         }
       },
@@ -300,6 +301,17 @@
         "data": {
           "confirm": "Yes, write these values to my heating controller"
         }
+      },
+      "remove": {
+        "title": "Remove the integration",
+        "description": "Before you delete the Heat Curve Advisor: what should happen to your heating settings?\n\n• Restore: the original settings from before installation are written back after a preview and your confirmation.\n• Keep: nothing is changed on the heating, e.g. if you want to keep the optimised curve.\n\nAutomatic mode is switched off first in both cases.",
+        "data": {
+          "choice": "Heating settings"
+        }
+      },
+      "remove_done": {
+        "title": "Ready to remove",
+        "description": "Done. Save this step, then: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete.\n\nOn deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification. Deleting itself changes nothing on the heating."
       }
     },
     "error": {
@@ -328,6 +340,12 @@
         "vaillant": "Vaillant (curve number)",
         "points": "Two points (Daikin, Panasonic, others)",
         "none": "Unknown / do not specify"
+      }
+    },
+    "remove_choice": {
+      "options": {
+        "restore": "Restore the settings from before installation",
+        "keep": "Keep everything as it is"
       }
     }
   },
