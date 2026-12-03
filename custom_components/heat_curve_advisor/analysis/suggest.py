@@ -12,6 +12,7 @@ import re
 TEMP_UNITS = {"°C", "°F", "K"}
 ENERGY_UNITS = {"kWh", "Wh", "MWh"}
 SUN_UNITS = {"W", "kW", "W/m²"}
+FUEL_UNITS = {"m³", "L", "kg"}
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,21 @@ PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
             Rule(r"compressor|verdichter|kompressor", 60),
         ],
     ),
+    "fuel": (
+        "fuel",
+        [
+            Rule(r"gas.*(verbrauch|consum|meter|zahler|zähler)|(verbrauch|consum).*gas", 70),
+            Rule(r"heizol|heizöl|oil|pellet", 60),
+            Rule(r"gas|_gas|gas_", 40),
+        ],
+    ),
+    "source_temp": (
+        "temp",
+        [
+            Rule(r"boiler_hpbrinein", 95),  # EMS-ESP
+            Rule(r"brine|sole.*(ein|in)|source_temp|quelle", 60),
+        ],
+    ),
     "sun": (
         "sun",
         [
@@ -144,6 +160,8 @@ def _eligible(kind: str, e: EntityInfo) -> bool:
         return e.entity_id.startswith("binary_sensor.")
     if e.entity_id.startswith("binary_sensor."):
         return False
+    if kind == "fuel":
+        return e.unit in FUEL_UNITS or e.device_class in ("gas", "volume", "weight")
     if kind == "sun":
         # measured values only, no forecasts
         return (e.unit in SUN_UNITS or e.device_class in ("power", "irradiance")) and not re.search(

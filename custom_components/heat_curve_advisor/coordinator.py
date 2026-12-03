@@ -35,6 +35,7 @@ from .analysis.efficiency import count_starts
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
 from .analysis.overrides import analyse_param_history
 from .analysis.rooms import RoomConfig
+from .analysis.sources import fuel_factor
 from .const import (
     CONF_ADVICE,
     CONF_COMPRESSOR,
@@ -42,14 +43,19 @@ from .const import (
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
     CONF_DATA_FROM,
+    CONF_DESIGN_OUTDOOR,
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
     CONF_FLAG_ENTITIES,
     CONF_FLOW_ACTUAL,
     CONF_FLOW_TARGET,
+    CONF_FUEL,
+    CONF_FUEL_EFFICIENCY,
+    CONF_FUEL_FACTOR,
     CONF_HEAT_DHW,
     CONF_HEAT_HEATING,
+    CONF_HEAT_SOURCE,
     CONF_LOOKBACK_DAYS,
     CONF_MAX_FLOW,
     CONF_MAX_VALID_ROOM,
@@ -62,6 +68,7 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_SOURCE_TEMP,
     CONF_SUN,
     CONF_VIRTUAL_TARGET,
     CYCLING_DAYS,
@@ -394,6 +401,11 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         sun_id: str | None = conf.get(CONF_SUN)
         if sun_id:
             temp_ids.setdefault(sun_id, "sun")
+        if conf.get(CONF_SOURCE_TEMP):
+            temp_ids.setdefault(conf[CONF_SOURCE_TEMP], "source_temp")
+        fuel_id: str | None = conf.get(CONF_FUEL)
+        if fuel_id:
+            energy_ids.setdefault(fuel_id, "fuel")
         all_ids = set(temp_ids) | set(energy_ids) | set(rooms_conf)
         flag_ids: list[str] = conf.get(CONF_FLAG_ENTITIES, [])
 
@@ -427,6 +439,11 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 flags[entity_id] = on_fractions(states, start, end)
 
         hours = self._build_hours(stats, temp_ids, energy_ids, rooms_conf, flags)
+        if fuel_id:
+            factor = conf.get(CONF_FUEL_FACTOR) or self._fuel_factor(fuel_id)
+            for rec in hours:
+                if rec.fuel is not None:
+                    rec.fuel *= float(factor)
         for rec in hours:
             if rec.start.timestamp() in temporary:
                 rec.flags["temporary_override"] = 1.0
@@ -448,6 +465,8 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             night_start=int(conf.get(CONF_NIGHT_START, 23)),
             night_end=int(conf.get(CONF_NIGHT_END, 6)),
             max_valid_room=float(conf.get(CONF_MAX_VALID_ROOM, 24.0)),
+            heat_source=conf.get(CONF_HEAT_SOURCE, "air_hp"),
+            fuel_efficiency=conf.get(CONF_FUEL_EFFICIENCY),
         )
         result = await self.hass.async_add_executor_job(
             run_analysis, hours, cfg, dt_util.utcnow(), self.last_change, self.data_from
@@ -456,9 +475,16 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             cycling = await self._cycling(conf[CONF_COMPRESSOR], end)
             if cycling is not None:
                 result.efficiency.starts_per_day, result.efficiency.runtime_minutes = cycling
-        t_design = float(self.current_params.get("t_design", -10.0))
+        t_design = float(conf.get(CONF_DESIGN_OUTDOOR, -10.0))
         self._sync_advice(build_advice(result, t_design) if conf.get(CONF_ADVICE, True) else [])
         return result
+
+    def _fuel_factor(self, entity_id: str) -> float:
+        """kWh per unit of the fuel meter (energy meters are read in kWh)."""
+        state = self.hass.states.get(entity_id)
+        if state is None or state.attributes.get("device_class") == "energy":
+            return 1.0
+        return fuel_factor(state.attributes.get("unit_of_measurement"))
 
     async def _cycling(self, entity_id: str, end: datetime) -> tuple[float, int | None] | None:
         """Compressor starts per day and mean runtime over the last days."""

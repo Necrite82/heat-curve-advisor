@@ -18,6 +18,7 @@ import voluptuous as vol
 
 from .analysis.baseline import same_value
 from .analysis.curves import MODELS
+from .analysis.sources import HEAT_SOURCES
 from .const import (
     CONF_ADVICE,
     CONF_COMPRESSOR,
@@ -25,14 +26,19 @@ from .const import (
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
     CONF_DATA_FROM,
+    CONF_DESIGN_OUTDOOR,
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
     CONF_FLAG_ENTITIES,
     CONF_FLOW_ACTUAL,
     CONF_FLOW_TARGET,
+    CONF_FUEL,
+    CONF_FUEL_EFFICIENCY,
+    CONF_FUEL_FACTOR,
     CONF_HEAT_DHW,
     CONF_HEAT_HEATING,
+    CONF_HEAT_SOURCE,
     CONF_LOOKBACK_DAYS,
     CONF_MAX_FLOW,
     CONF_MAX_VALID_ROOM,
@@ -45,6 +51,7 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_SOURCE_TEMP,
     CONF_SUN,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
@@ -70,6 +77,7 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
         "flag": [],
         "number": [],
         "sun": [],
+        "fuel": [],
     }
     for state in hass.states.async_all():
         domain = state.domain
@@ -96,6 +104,11 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
             or attrs.get("unit_of_measurement") in ("W", "kW", "W/m²")
         ):
             out["sun"].append(item)
+        elif domain == "sensor" and (
+            attrs.get("device_class") in ("gas", "volume", "weight")
+            or attrs.get("unit_of_measurement") in ("m³", "L", "kg")
+        ):
+            out["fuel"].append(item)
         elif domain in ("binary_sensor", "switch", "input_boolean"):
             out["flag"].append(item)
         elif domain in ("number", "input_number"):
@@ -217,6 +230,24 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     if sun:
         out[CONF_SUN] = sun
     out[CONF_ADVICE] = bool(conf.get(CONF_ADVICE, True))
+    source = conf.get(CONF_HEAT_SOURCE, "air_hp")
+    if source not in HEAT_SOURCES:
+        errors[CONF_HEAT_SOURCE] = "invalid"
+        source = "air_hp"
+    out[CONF_HEAT_SOURCE] = source
+    out[CONF_DESIGN_OUTDOOR] = number(
+        CONF_DESIGN_OUTDOOR, conf.get(CONF_DESIGN_OUTDOOR), -30, 5, -10.0
+    )
+    fuel = entity(CONF_FUEL, conf.get(CONF_FUEL), ("sensor",))
+    if fuel:
+        out[CONF_FUEL] = fuel
+    for key, low, high in ((CONF_FUEL_FACTOR, 0.1, 20), (CONF_FUEL_EFFICIENCY, 0.5, 1.1)):
+        v = number(key, conf.get(key), low, high)
+        if v is not None:
+            out[key] = v
+    src_temp = entity(CONF_SOURCE_TEMP, conf.get(CONF_SOURCE_TEMP), ("sensor",))
+    if src_temp:
+        out[CONF_SOURCE_TEMP] = src_temp
 
     rooms: dict[str, Any] = {}
     for entity_id, room in (conf.get(CONF_ROOMS) or {}).items():
@@ -290,6 +321,7 @@ def ws_config(
             "config": entry.runtime_data.conf,
             "entities": _entities(hass),
             "emitters": EMITTERS,
+            "heat_sources": HEAT_SOURCES,
             "curve_models": CURVE_MODELS,
             "curve_info": _curve_info(),
             "baseline_ts": (entry.runtime_data.baseline or {}).get("ts"),

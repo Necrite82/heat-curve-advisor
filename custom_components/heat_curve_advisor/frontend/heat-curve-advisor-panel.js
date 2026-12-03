@@ -74,11 +74,12 @@ const TXT = {
     eff: "Effizienz",
     copAt0: "Arbeitszahl bei 0 °C", copPerK: "{p} % je Grad wärmer", copPeriod: "Arbeitszahl Heizen im Zeitraum", copDhw: "Arbeitszahl Warmwasser",
     dhwShare: "Anteil Warmwasser an der Wärme", spread: "Spreizung Vor-/Rücklauf beim Heizen",
-    spreadLow: "niedrig (üblich 4–8 K)", spreadOk: "üblich", spreadHigh: "hoch (üblich 4–8 K)",
-    starts: "Verdichterstarts pro Tag", runtime: "Ø {m} min je Lauf",
+    spreadLow: "niedrig (üblich {b} K)", spreadOk: "üblich ({b} K)", spreadHigh: "hoch (üblich {b} K)",
+    starts: "Starts pro Tag (Verdichter/Brenner)", runtime: "Ø {m} min je Lauf",
+    seasonal: "Nutzungsgrad (Wärme je Brennstoff)", returnMed: "Rücklauf beim Heizen (Mittel)", belowLimit: "{p} % der Heizstunden unter {l} °C",
     copChart: "Arbeitszahl je Tag über Außentemperatur", here: "heute",
-    effNone: "Für die Effizienz braucht es Wärme- und Strom-Zähler fürs Heizen (Einstellungen → Energie).",
-    costOwn: "aus deiner Arbeitszahl: {p} % je K Vorlauf", costRule: "Faustregel: 2,5 % je K Vorlauf",
+    effNone: "Für die Effizienz braucht es Zähler bzw. Temperaturen (Einstellungen → Energie und Heizkreis).",
+    costOwn: "aus deiner Arbeitszahl: {p} % je K Vorlauf", costRule: "Faustregel für deinen Wärmeerzeuger: {p} % je K Vorlauf",
     sunNote: "Sonne: {n} sonnige Tage erkannt – die Nächte danach zählen in der Raumauswertung weniger.",
   },
   en: {
@@ -147,11 +148,12 @@ const TXT = {
     eff: "Efficiency",
     copAt0: "COP at 0 °C", copPerK: "{p} % per degree warmer", copPeriod: "Heating COP in the period", copDhw: "Hot water COP",
     dhwShare: "Hot water share of the heat", spread: "Flow/return spread while heating",
-    spreadLow: "low (usual 4–8 K)", spreadOk: "usual", spreadHigh: "high (usual 4–8 K)",
-    starts: "Compressor starts per day", runtime: "avg. {m} min per run",
+    spreadLow: "low (usual {b} K)", spreadOk: "usual ({b} K)", spreadHigh: "high (usual {b} K)",
+    starts: "Starts per day (compressor/burner)", runtime: "avg. {m} min per run",
+    seasonal: "Seasonal efficiency (heat per fuel)", returnMed: "Return while heating (mean)", belowLimit: "{p} % of heating hours below {l} °C",
     copChart: "Daily COP over outdoor temperature", here: "today",
-    effNone: "Efficiency needs heat and electricity meters for heating (Settings → Energy).",
-    costOwn: "from your COP: {p} % per K flow", costRule: "rule of thumb: 2.5 % per K flow",
+    effNone: "Efficiency needs meters or temperatures (Settings → Energy and Heating circuit).",
+    costOwn: "from your COP: {p} % per K flow", costRule: "rule of thumb for your heat source: {p} % per K flow",
     sunNote: "Sun: {n} sunny days found – the nights after them count less in the room analysis.",
   },
 };
@@ -358,17 +360,20 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       ${this._msg ? `<div class="toast">${esc(this._msg)}</div>` : ""}`;
   }
 
-  _costK(e) { return e.efficiency?.cost_per_k ? e.efficiency.cost_per_k * 100 : 2.5; }
-  _costNote(e) { return e.efficiency?.cost_per_k ? fill(this.t.costOwn, { p: this.num(this._costK(e), 1) }) : this.t.costRule; }
+  _costK(e) { const f = e.efficiency; return f?.cost_per_k ? f.cost_per_k * 100 : (f?.rule_cost_per_k ?? 0.025) * 100; }
+  _costNote(e) { return fill(e.efficiency?.cost_per_k ? this.t.costOwn : this.t.costRule, { p: this.num(this._costK(e), 1) }); }
 
   _eff(e) {
     const t = this.t, f = e.efficiency;
     const sun = e.sun?.configured && e.sun.days ? `<p class="mute">${esc(fill(t.sunNote, { n: e.sun.days }))}</p>` : "";
-    if (!f || (f.cop_at_0 == null && f.cop_period == null && f.spread == null && f.starts_per_day == null)) return `<h3>${esc(t.eff)}</h3><p class="mute">${esc(t.effNone)}</p>${sun}`;
-    const sp = f.spread == null ? null : f.spread < 4 ? t.spreadLow : f.spread > 8 ? t.spreadHigh : t.spreadOk;
+    if (!f || (f.cop_at_0 == null && f.cop_period == null && f.spread == null && f.starts_per_day == null && f.seasonal_efficiency == null && f.return_median == null)) return `<h3>${esc(t.eff)}</h3><p class="mute">${esc(t.effNone)}</p>${sun}`;
+    const band = f.spread_low == null ? "" : f.spread_high == null ? `≥ ${this.num(f.spread_low, 0)}` : `${this.num(f.spread_low, 0)}–${this.num(f.spread_high, 0)}`;
+    const sp = f.spread == null || f.spread_low == null ? null : fill(f.spread < f.spread_low ? t.spreadLow : f.spread_high != null && f.spread > f.spread_high ? t.spreadHigh : t.spreadOk, { b: band });
     const figs = [
       f.cop_at_0 != null && [this.num(f.cop_at_0, 2), t.copAt0, f.cop_pct_per_k != null ? fill(t.copPerK, { p: (f.cop_pct_per_k > 0 ? "+" : "") + this.num(f.cop_pct_per_k, 1) }) : ""],
       f.cop_period != null && [this.num(f.cop_period, 2), t.copPeriod, f.cop_dhw != null ? `${t.copDhw}: ${this.num(f.cop_dhw, 2)}` : ""],
+      f.seasonal_efficiency != null && [`${this.num(f.seasonal_efficiency * 100, 0)} %`, t.seasonal, ""],
+      f.return_median != null && [`${this.num(f.return_median)} °C`, t.returnMed, f.below_limit_share != null ? fill(t.belowLimit, { p: this.num(f.below_limit_share * 100, 0), l: this.num(f.return_limit, 0) }) : ""],
       f.dhw_share != null && [`${this.num(f.dhw_share * 100, 0)} %`, t.dhwShare, ""],
       f.spread != null && [`${this.num(f.spread)} K`, t.spread, sp],
       f.starts_per_day != null && [this.num(f.starts_per_day), t.starts, f.runtime_minutes != null ? fill(t.runtime, { m: f.runtime_minutes }) : ""],

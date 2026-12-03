@@ -20,6 +20,7 @@ from homeassistant.helpers import (
 import voluptuous as vol
 
 from .analysis.curves import MODELS
+from .analysis.sources import HEAT_SOURCES
 from .analysis.suggest import EntityInfo, is_clear, suggest, suggest_rooms
 from .const import (
     CONF_ADVICE,
@@ -28,14 +29,19 @@ from .const import (
     CONF_CURVE_MODEL,
     CONF_CURVE_PARAMS,
     CONF_DATA_FROM,
+    CONF_DESIGN_OUTDOOR,
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
     CONF_FLAG_ENTITIES,
     CONF_FLOW_ACTUAL,
     CONF_FLOW_TARGET,
+    CONF_FUEL,
+    CONF_FUEL_EFFICIENCY,
+    CONF_FUEL_FACTOR,
     CONF_HEAT_DHW,
     CONF_HEAT_HEATING,
+    CONF_HEAT_SOURCE,
     CONF_LOOKBACK_DAYS,
     CONF_MAX_FLOW,
     CONF_MAX_VALID_ROOM,
@@ -48,6 +54,7 @@ from .const import (
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
     CONF_ROOMS,
+    CONF_SOURCE_TEMP,
     CONF_SUN,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
@@ -82,6 +89,11 @@ PARAM_ENTITY = selector.EntitySelector(
 )
 COMPRESSOR_ENTITY = selector.EntitySelector(
     selector.EntitySelectorConfig(domain=["binary_sensor", "switch", "input_boolean"])
+)
+FUEL_METER = selector.EntitySelector(
+    selector.EntitySelectorConfig(
+        domain="sensor", device_class=["gas", "volume", "energy", "weight"]
+    )
 )
 SUN_SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="sensor", device_class=["power", "irradiance", "energy"])
@@ -213,6 +225,9 @@ class _FlowBase:
         return vol.Schema(
             {
                 vol.Required(
+                    CONF_HEAT_SOURCE, default=self._data.get(CONF_HEAT_SOURCE, "air_hp")
+                ): _select(HEAT_SOURCES, "heat_source"),
+                vol.Required(
                     CONF_EMITTER, default=self._data.get(CONF_EMITTER, "radiators")
                 ): _select(EMITTERS, "emitter"),
                 _req(CONF_FLOW_TARGET, self._value(CONF_FLOW_TARGET)): TEMP_SENSOR,
@@ -221,6 +236,9 @@ class _FlowBase:
                 vol.Required(
                     CONF_MAX_FLOW, default=self._data.get(CONF_MAX_FLOW, DEFAULT_MAX_FLOW)
                 ): _number(25, 80, 1, UnitOfTemperature.CELSIUS),
+                vol.Required(
+                    CONF_DESIGN_OUTDOOR, default=self._data.get(CONF_DESIGN_OUTDOOR, -10.0)
+                ): _number(-30, 5, 1, UnitOfTemperature.CELSIUS),
                 vol.Required(
                     CONF_CURVE_MODEL, default=self._data.get(CONF_CURVE_MODEL, "none")
                 ): _select(CURVE_MODELS, "curve_model"),
@@ -256,6 +274,12 @@ class _FlowBase:
                 _opt(CONF_FLAG_ENTITIES, self._data.get(CONF_FLAG_ENTITIES)): FLAG_ENTITIES,
                 _opt(CONF_COMPRESSOR, self._value(CONF_COMPRESSOR)): COMPRESSOR_ENTITY,
                 _opt(CONF_SUN, self._value(CONF_SUN)): SUN_SENSOR,
+                _opt(CONF_FUEL, self._value(CONF_FUEL)): FUEL_METER,
+                _opt(CONF_FUEL_FACTOR, self._data.get(CONF_FUEL_FACTOR)): _number(0.1, 20, 0.01),
+                _opt(CONF_FUEL_EFFICIENCY, self._data.get(CONF_FUEL_EFFICIENCY)): _number(
+                    0.5, 1.1, 0.01
+                ),
+                _opt(CONF_SOURCE_TEMP, self._value(CONF_SOURCE_TEMP)): TEMP_SENSOR,
             }
         )
 
@@ -349,6 +373,8 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             self._clean(
                 user_input,
                 [
+                    CONF_HEAT_SOURCE,
+                    CONF_DESIGN_OUTDOOR,
                     CONF_EMITTER,
                     CONF_FLOW_TARGET,
                     CONF_FLOW_ACTUAL,
@@ -388,6 +414,10 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             CONF_FLAG_ENTITIES,
             CONF_COMPRESSOR,
             CONF_SUN,
+            CONF_FUEL,
+            CONF_FUEL_FACTOR,
+            CONF_FUEL_EFFICIENCY,
+            CONF_SOURCE_TEMP,
         ]
         if user_input is not None:
             self._clean(user_input, keys)
@@ -473,6 +503,8 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             self._clean(
                 user_input,
                 [
+                    CONF_HEAT_SOURCE,
+                    CONF_DESIGN_OUTDOOR,
                     CONF_EMITTER,
                     CONF_FLOW_TARGET,
                     CONF_FLOW_ACTUAL,
@@ -513,6 +545,10 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                     CONF_FLAG_ENTITIES,
                     CONF_COMPRESSOR,
                     CONF_SUN,
+                    CONF_FUEL,
+                    CONF_FUEL_FACTOR,
+                    CONF_FUEL_EFFICIENCY,
+                    CONF_SOURCE_TEMP,
                 ],
             )
             return await self.async_step_init()

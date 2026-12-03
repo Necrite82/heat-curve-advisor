@@ -19,6 +19,8 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from .analysis.engine import AnalysisResult
+from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS
+from .const import CONF_HEAT_SOURCE
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
 from .entity import HeatCurveEntity
 
@@ -29,6 +31,8 @@ class HeatCurveSensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[AnalysisResult], Any]
     attrs_fn: Callable[[AnalysisResult], dict[str, Any]] | None = None
+    # Only created for these heat sources (None: always).
+    sources: frozenset[str] | None = None
 
 
 def _r(value: float | None, digits: int = 2) -> float | None:
@@ -196,6 +200,7 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
     ),
     HeatCurveSensorDescription(
         key="cop_at_0",
+        sources=frozenset(HEAT_PUMPS),
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=2,
         value_fn=_eff(lambda e: _r(e.cop.at(0.0)) if e.cop else None),
@@ -235,6 +240,34 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
         ),
     ),
     HeatCurveSensorDescription(
+        key="seasonal_efficiency",
+        sources=frozenset(FUEL_SOURCES),
+        native_unit_of_measurement="%",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=_eff(
+            lambda e: _r(e.seasonal_efficiency * 100, 1) if e.seasonal_efficiency else None
+        ),
+    ),
+    HeatCurveSensorDescription(
+        key="return_below_limit",
+        sources=frozenset({"condensing", "district"}),
+        native_unit_of_measurement="%",
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        value_fn=_eff(
+            lambda e: _r(e.below_limit_share * 100, 1) if e.below_limit_share is not None else None
+        ),
+        attrs_fn=lambda r: (
+            {
+                "return_limit": r.efficiency.return_limit,
+                "return_median": r.efficiency.return_median,
+            }
+            if r.efficiency
+            else {}
+        ),
+    ),
+    HeatCurveSensorDescription(
         key="data_hours",
         entity_category=EntityCategory.DIAGNOSTIC,
         native_unit_of_measurement="h",
@@ -250,7 +283,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up sensors."""
     coordinator = entry.runtime_data
-    entities: list[SensorEntity] = [HeatCurveSensor(coordinator, desc) for desc in SENSORS]
+    source = coordinator.conf.get(CONF_HEAT_SOURCE, "air_hp")
+    entities: list[SensorEntity] = [
+        HeatCurveSensor(coordinator, desc)
+        for desc in SENSORS
+        if desc.sources is None or source in desc.sources
+    ]
     entities.append(BaselineSensor(coordinator))
     if coordinator.virtual is not None:
         entities.append(VirtualRoomSensor(coordinator))

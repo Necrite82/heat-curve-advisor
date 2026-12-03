@@ -18,6 +18,7 @@ from homeassistant.loader import async_get_integration
 import voluptuous as vol
 
 from .analysis.curves import MODELS
+from .analysis.sources import profile
 from .const import (
     CONF_CURVE_MODEL,
     CONF_DATA_FROM,
@@ -244,6 +245,14 @@ def _efficiency(res: Any) -> dict[str, Any] | None:
         "starts_per_day": eff.starts_per_day,
         "runtime_minutes": eff.runtime_minutes,
         "cost_per_k": eff.cost_per_k,
+        "rule_cost_per_k": profile(eff.source).cost_per_k,
+        "source": eff.source,
+        "spread_low": eff.spread_low,
+        "spread_high": eff.spread_high,
+        "seasonal_efficiency": eff.seasonal_efficiency,
+        "return_median": eff.return_median,
+        "return_limit": eff.return_limit,
+        "below_limit_share": eff.below_limit_share,
     }
 
 

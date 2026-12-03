@@ -44,6 +44,12 @@ CONF_VIRTUAL_STOP_VALUE: Final = "virtual_stop_value"
 CONF_COMPRESSOR: Final = "compressor"  # on/off entity of the compressor (cycling)
 CONF_SUN: Final = "sun"  # PV power / irradiance sensor (sunny days)
 CONF_ADVICE: Final = "advice_repairs"  # show advice under Repairs (default on)
+CONF_HEAT_SOURCE: Final = "heat_source"  # see analysis.sources.HEAT_SOURCES
+CONF_DESIGN_OUTDOOR: Final = "design_outdoor"  # design outdoor temperature (°C)
+CONF_FUEL: Final = "fuel"  # gas / oil / pellet meter (boilers)
+CONF_FUEL_FACTOR: Final = "fuel_factor"  # kWh per unit; empty = by unit
+CONF_FUEL_EFFICIENCY: Final = "fuel_efficiency"  # seasonal efficiency 0.5..1.1
+CONF_SOURCE_TEMP: Final = "source_temp"  # brine temperature (ground heat pumps)
 
 # Window for counting compressor starts.
 CYCLING_DAYS: Final = 7

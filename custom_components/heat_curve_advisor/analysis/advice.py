@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from .efficiency import SPREAD_HIGH, SPREAD_LOW
-
 if TYPE_CHECKING:
     from .engine import AnalysisResult
 
@@ -14,6 +12,9 @@ if TYPE_CHECKING:
 ROOM_COLD_LIMIT = -1.0
 # The curve is "higher than needed" from this saving on (%).
 MIN_SAVING_PCT = 1.0
+# Condensing / district heating: at least this share of heating hours should
+# have a return below the limit.
+RETURN_SHARE_MIN = 0.5
 
 
 @dataclass(frozen=True)
@@ -66,11 +67,36 @@ def build_advice(result: AnalysisResult, t_design: float = -10.0) -> list[Advice
                     )
                 )
     eff = result.efficiency
-    if eff is not None and eff.spread is not None:
-        if eff.spread < SPREAD_LOW:
-            out.append(Advice("spread_low", placeholders={"spread": _num(eff.spread)}))
-        elif eff.spread > SPREAD_HIGH:
-            out.append(Advice("spread_high", placeholders={"spread": _num(eff.spread)}))
+    if eff is not None and eff.spread is not None and eff.spread_low is not None:
+        band = (
+            f"{_num(eff.spread_low, 0)}–{_num(eff.spread_high, 0)}"
+            if eff.spread_high is not None
+            else f"≥ {_num(eff.spread_low, 0)}"
+        )
+        if eff.spread < eff.spread_low:
+            out.append(
+                Advice("spread_low", placeholders={"spread": _num(eff.spread), "band": band})
+            )
+        elif eff.spread_high is not None and eff.spread > eff.spread_high:
+            out.append(
+                Advice("spread_high", placeholders={"spread": _num(eff.spread), "band": band})
+            )
+    if (
+        eff is not None
+        and eff.return_limit is not None
+        and eff.below_limit_share is not None
+        and eff.below_limit_share < RETURN_SHARE_MIN
+    ):
+        out.append(
+            Advice(
+                "condensing_return_high" if eff.source == "condensing" else "district_return_high",
+                placeholders={
+                    "median": _num(eff.return_median or 0.0),
+                    "limit": _num(eff.return_limit, 0),
+                    "share": _num((1 - eff.below_limit_share) * 100, 0),
+                },
+            )
+        )
     if (
         rec.status == "change"
         and rec.reasons

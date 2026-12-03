@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from .data import DayRecord
 from .regression import LinearFit, robust_linear_fit
+from .sources import FUEL_SOURCES, HEAT_PUMPS, profile
 
 # Days warmer than this are ignored (little or no space heating).
 MAX_DAY_TEMP = 15.0
@@ -39,16 +40,33 @@ def _quality(fit: LinearFit) -> str:
     return "poor"
 
 
-def analyse_building(days: list[DayRecord]) -> BuildingResult | None:
-    """Fit average heating power (kW) against daily outdoor temperature."""
+def _estimated_heat(d: DayRecord, source: str, fuel_efficiency: float | None) -> float | None:
+    """Heating heat from electricity (heat pumps) or fuel (boilers) – an estimate."""
+    if source in HEAT_PUMPS and d.elec_heating is not None:
+        return d.elec_heating * FALLBACK_COP
+    if source in FUEL_SOURCES and d.fuel is not None:
+        eff = fuel_efficiency or profile(source).fuel_efficiency or 0.9
+        # A fuel meter usually covers hot water as well; take it out if metered.
+        return max(0.0, d.fuel * eff - (d.heat_dhw or 0.0))
+    return None
+
+
+def analyse_building(
+    days: list[DayRecord], source: str = "air_hp", fuel_efficiency: float | None = None
+) -> BuildingResult | None:
+    """Fit average heating power (kW) against daily outdoor temperature.
+
+    A heat meter is used directly; otherwise heat pumps estimate the heat
+    from electricity and boilers from the fuel (marked as estimated).
+    """
     xs: list[float] = []
     ys: list[float] = []
     estimated = False
     for d in days:
         heat = d.heat_heating
-        if heat is None and d.elec_heating is not None:
-            heat = d.elec_heating * FALLBACK_COP
-            estimated = True
+        if heat is None:
+            heat = _estimated_heat(d, source, fuel_efficiency)
+            estimated = estimated or heat is not None
         if heat is None or heat < MIN_DAY_HEAT_KWH or d.t_out > MAX_DAY_TEMP:
             continue
         xs.append(d.t_out)

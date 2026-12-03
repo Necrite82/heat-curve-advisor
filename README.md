@@ -5,11 +5,11 @@
 > ⚠️ **Beta – use at your own risk.** Install via HACS/Marketplace as a custom repository (see below).
 > 🇩🇪 [Deutsche Version](README.de.md)
 
-A Home Assistant custom integration that analyses how well the **heating curve of your heat pump fits your house** – and tells you, in your manufacturer's own terms, what to change.
+A Home Assistant custom integration that analyses how well the **heating curve of your heating fits your house** – heat pump, gas/oil boiler, pellets or district heating – – and tells you, in your manufacturer's own terms, what to change.
 
 ## Principles
 
-- **Vendor-independent:** works with any heat pump that exposes its values in Home Assistant (EMS-ESP/Buderus/Bosch, Vaillant, Daikin, Viessmann, Panasonic, Stiebel Eltron, generic Modbus/MQTT …). You only pick entities – with automatic suggestions.
+- **Vendor-independent:** works with any weather-compensated heating whose values reach Home Assistant (EMS-ESP/Buderus/Bosch, Vaillant, Daikin, Viessmann, Panasonic, Stiebel Eltron, generic Modbus/MQTT …): air and ground source heat pumps, gas/oil condensing and non-condensing boilers, pellet/wood boilers, district heating. Hybrid systems: choose the main heat source for now. You only pick entities – with automatic suggestions.
 - **Local only:** uses Home Assistant's long-term statistics. No cloud, no telemetry.
 - **Advises, does not control:** by default nothing is written to your heating system. The only exception (a virtual room sensor) must be enabled explicitly by you.
 - **Honest numbers:** every value shows its data basis and quality. Not enough data → no value instead of a guess.
@@ -36,7 +36,7 @@ See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
 
 The first useful results need about one to two weeks of heating data (long-term statistics). Nothing is changed on your heating system.
 
-### What version 0.5 provides
+### What version 0.6 provides
 
 - Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
 - **Sidebar page "Heat Curve Advisor"**: mode (advice only / writes automatically), recommendation with old → new values and reasons, interactive heating curve with "what if" sliders, rooms and building figures
@@ -46,6 +46,8 @@ The first useful results need about one to two weeks of heating data (long-term 
 - Buttons: "I changed the heating curve" (starts an observation period), "Recalculate now"
 - Optional virtual room sensor; writing it to the controller only after explicit opt-in with risk acceptance, plus a switch to stop immediately
 - Original settings saved once after installation (never overwritten automatically); restore them from the options menu after a preview and explicit confirmation
+- **Heat sources**: air/ground source heat pump, gas/oil condensing or non-condensing boiler, pellets/wood, district heating. Efficiency figures, the cost per K flow temperature (rule of thumb per heat source until own data exists), the usual flow/return spread (per heat source and emitter) and the hints follow the heat source. Boilers can use a fuel meter (m³, litres, kg or kWh) – the heat is then estimated and marked as such. Design outdoor temperature configurable.
+- Boilers: seasonal efficiency (with heat meter), condensing check (share of heating hours with return below 55 °C). District heating: return temperature check. Ground source heat pumps: own cost per K from COP vs. flow − brine temperature
 - **Efficiency**: daily COP over outdoor temperature (with chart), heating and hot water COP for the period, hot water share, flow/return spread, compressor starts per day and mean runtime (optional on/off entity)
 - The cost of 1 K more flow temperature is taken from your own COP data (COP vs. lift) when it is good enough, otherwise the rule of thumb of 2.5 % per K
 - Optional sun sensor (measured PV power, PV yield or irradiance): nights after sunny days count less in the room analysis

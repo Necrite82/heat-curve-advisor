@@ -42,7 +42,14 @@ const T = {
     elec_dhw: "Strom Warmwasser (optional)", elec_dhw_h: "Zählerstand in kWh.",
     flags: "Störzeiten (optional)",
     flags_h: "Ein/Aus-Entitäten, die „an“ sind, wenn die Wärmepumpe gerade NICHT normal heizt. Diese Stunden werden nicht ausgewertet. Typisch sind: Warmwasser laden (suche nach „Laden“, „Warmwasser“, „DHW“), Abtauen (oft „Abtauen“, „Defrost“ oder „4-Wege-Ventil“ – das Ventil schaltet beim Abtauen um), Sperrzeit des Netzbetreibers („EVU“, „Sperre“) und Heizstab („Zusatzheizung“, „Heizstab“). Wenn du unsicher bist, lass das Feld leer – Warmwasser wird über die Wärmemenge trotzdem erkannt.",
-    compressor: "Verdichter läuft (optional)", compressor_h: "Ein/Aus-Entität des Verdichters. Daraus werden Starts pro Tag und mittlere Laufzeit (Takten) berechnet.", sun: "Sonne: PV-Leistung oder Einstrahlung (optional)", sun_h: "Gemessener Wert, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger.",
+    compressor: "Verdichter bzw. Brenner läuft (optional)", compressor_h: "Ein/Aus-Entität des Verdichters (Wärmepumpe) oder Brenners (Kessel). Daraus werden Starts pro Tag und mittlere Laufzeit (Takten) berechnet.", sun: "Sonne: PV-Leistung oder Einstrahlung (optional)", sun_h: "Gemessener Wert, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger.",
+    heat_source: "Wärmeerzeuger", heat_source_h: "Was erzeugt die Wärme? Davon hängen Effizienz-Werte, Kosten je Grad Vorlauf und Hinweise ab. Hybrid (Wärmepumpe + Kessel): vorerst den Haupterzeuger wählen.",
+    sources: { air_hp: "Luft-Wärmepumpe", ground_hp: "Sole/Wasser-Wärmepumpe (Erdwärme)", condensing: "Gas- oder Öl-Brennwertkessel", boiler: "Gas- oder Ölkessel ohne Brennwert", biomass: "Pellet- oder Holzkessel", district: "Fernwärme" },
+    design_outdoor: "Norm-Außentemperatur (°C)", design_outdoor_h: "Kälteste Außentemperatur, für die das Haus ausgelegt ist (oft im Heizlast-Bericht; in vielen Teilen Deutschlands −10 bis −14 °C).",
+    fuel: "Brennstoff-Zähler (optional)", fuel_h: "Nur für Kessel: Gas (m³ oder kWh), Öl (Liter) oder Pellets (kg). Ohne Wärmezähler wird daraus die Wärme geschätzt.",
+    fuel_factor: "kWh je Einheit (optional)", fuel_factor_h: "Leer = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg. Genauer Gas-Wert steht auf der Gasrechnung.",
+    fuel_efficiency: "Nutzungsgrad (optional)", fuel_efficiency_h: "Leer = Faustwert: Brennwert 0,95, ohne Brennwert 0,85, Pellets/Holz 0,85.",
+    source_temp: "Soletemperatur (optional)", source_temp_h: "Nur Sole/Wasser-Wärmepumpe: Sole-Eintritt. Damit werden die Kosten je Grad aus deiner eigenen Arbeitszahl berechnet.",
     s_rooms: "5 · Räume",
     s_rooms_i: "Nur beheizte Räume eintragen. Nimm kalibrierte Fühler, wenn du welche hast. Lass Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen weg. Räume mit Fremdwärme (z. B. Kaminofen) markieren: Sie werden angezeigt, aber nie allein als Maßstab genommen.",
     room: "Raum", target: "Wunsch °C", weight: "Gewicht", extra: "Fremdwärme",
@@ -114,7 +121,14 @@ const T = {
     elec_heating: "Electricity – heating (optional)", elec_heating_h: "Counter in kWh.", heat_dhw: "Heat delivered – hot water (optional)", heat_dhw_h: "Counter in kWh. Hot water hours are left out of the curve analysis.",
     elec_dhw: "Electricity – hot water (optional)", elec_dhw_h: "Counter in kWh.",
     flags: "Disturbances (optional)", flags_h: "On/off entities that are “on” while the heat pump is NOT heating normally; those hours are left out. Typical: hot water charging, defrost (often shown as “defrost” or “4-way valve”), grid operator block, backup heater. If unsure, leave empty – hot water is still recognised from the heat counter.",
-    compressor: "Compressor running (optional)", compressor_h: "On/off entity of the compressor. Gives starts per day and mean runtime (cycling).", sun: "Sun: PV power or irradiance (optional)", sun_h: "Measured value, not a forecast. Nights after sunny days count less in the room analysis.",
+    compressor: "Compressor or burner running (optional)", compressor_h: "On/off entity of the compressor (heat pump) or burner (boiler). Gives starts per day and mean runtime (cycling).", sun: "Sun: PV power or irradiance (optional)", sun_h: "Measured value, not a forecast. Nights after sunny days count less in the room analysis.",
+    heat_source: "Heat source", heat_source_h: "What produces the heat? Efficiency values, the cost per degree of flow and the hints depend on it. Hybrid (heat pump + boiler): choose the main heat source for now.",
+    sources: { air_hp: "Air source heat pump", ground_hp: "Ground source heat pump (brine/water)", condensing: "Gas or oil condensing boiler", boiler: "Gas or oil boiler (non-condensing)", biomass: "Pellet or wood boiler", district: "District heating" },
+    design_outdoor: "Design outdoor temperature (°C)", design_outdoor_h: "Coldest outdoor temperature the house is designed for (often in the heat load report).",
+    fuel: "Fuel meter (optional)", fuel_h: "Boilers only: gas (m³ or kWh), oil (litres) or pellets (kg). Without a heat meter the heat is estimated from it.",
+    fuel_factor: "kWh per unit (optional)", fuel_factor_h: "Empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg. The exact gas value is on your gas bill.",
+    fuel_efficiency: "Seasonal efficiency (optional)", fuel_efficiency_h: "Empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
+    source_temp: "Brine temperature (optional)", source_temp_h: "Ground source heat pumps only: brine entering the heat pump. Used for the cost per degree from your own COP.",
     s_rooms: "5 · Rooms", s_rooms_i: "Only heated rooms. Prefer calibrated sensors. Leave out sensors near heat sources and device temperatures. Mark rooms with extra heat (e.g. wood stove): shown, but never the only reference.",
     room: "Room", target: "Target °C", weight: "Weight", extra: "Extra heat", weight_h: "Weight: 0 = only shown, 1 = normal, 2–3 = more important.",
     s_analysis: "6 · Analysis", s_analysis_i: "Fine tuning. The defaults suit most houses.",
@@ -242,11 +256,13 @@ export class HcaSettings {
         ${this.field("data_from", t.data_from, t.data_from_h, `<input type="datetime-local" data-k="data_from" value="${esc((d.data_from || "").replace(" ", "T").slice(0, 16))}">`)}
       </section>
       <section><h3>${esc(t.s_circuit)}</h3><p class="si">${esc(t.s_circuit_i)}</p>
+        ${this.field("heat_source", t.heat_source, t.heat_source_h, `<select data-k="heat_source">${(c.heat_sources || ["air_hp"]).map((x) => `<option value="${x}" ${(d.heat_source || "air_hp") === x ? "selected" : ""}>${esc(t.sources[x] || x)}</option>`).join("")}</select>`)}
         ${this.field("emitter", t.emitter, t.emitter_h, `<select data-k="emitter">${c.emitters.map((x) => `<option value="${x}" ${d.emitter === x ? "selected" : ""}>${esc(t.emitters[x] || x)}</option>`).join("")}</select>`)}
         ${this.field("flow_target", t.flow_target, t.flow_target_h, this.picker("flow_target", "temperature", d.flow_target, false))}
         ${this.field("flow_actual", t.flow_actual, t.flow_actual_h, this.picker("flow_actual", "temperature", d.flow_actual))}
         ${this.field("return_temp", t.return_temp, t.return_temp_h, this.picker("return_temp", "temperature", d.return_temp))}
         ${this.field("max_flow", t.max_flow, t.max_flow_h, this.num("max_flow", d.max_flow, 25, 80, 1))}
+        ${this.field("design_outdoor", t.design_outdoor, t.design_outdoor_h, this.num("design_outdoor", d.design_outdoor ?? -10, -30, 5, 1))}
       </section>
       <section><h3>${esc(t.s_curve)}</h3><p class="si">${esc(t.s_curve_i)}</p>
         ${this.field("curve_model", t.curve_model, "", `<select data-k="curve_model" data-rerender="1">${c.curve_models.map((x) => `<option value="${x}" ${(d.curve_model || "none") === x ? "selected" : ""}>${esc(t.models[x] || x)}</option>`).join("")}</select>`)}
@@ -257,6 +273,10 @@ export class HcaSettings {
         ${this.field("flags", t.flags, t.flags_h, `<div class="list">${flags}</div><div class="addrow"><input type="text" list="dl_flag" id="newflag" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addflag">${esc(t.add)}</button></div>`)}
         ${this.field("compressor", t.compressor, t.compressor_h, this.picker("compressor", "flag", d.compressor))}
         ${this.field("sun", t.sun, t.sun_h, this.picker("sun", "sun", d.sun))}
+        ${this.field("fuel", t.fuel, t.fuel_h, this.picker("fuel", "fuel", d.fuel))}
+        ${this.field("fuel_factor", t.fuel_factor, t.fuel_factor_h, this.num("fuel_factor", d.fuel_factor, 0.1, 20, 0.01))}
+        ${this.field("fuel_efficiency", t.fuel_efficiency, t.fuel_efficiency_h, this.num("fuel_efficiency", d.fuel_efficiency, 0.5, 1.1, 0.01))}
+        ${this.field("source_temp", t.source_temp, t.source_temp_h, this.picker("source_temp", "temperature", d.source_temp))}
       </section>
       <section><h3>${esc(t.s_rooms)}</h3><p class="si">${esc(t.s_rooms_i)}</p>
         <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span class="btn ghost small">${esc(t.remove)}</span></div>${rooms}</div>

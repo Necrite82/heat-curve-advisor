@@ -31,6 +31,8 @@ class HourRecord:
     heat_dhw: float | None = None
     elec_dhw: float | None = None
     sun: float | None = None  # hourly mean of a PV / irradiance sensor (any unit)
+    fuel: float | None = None  # fuel used in the hour, converted to kWh
+    source_temp: float | None = None  # brine / source temperature (ground heat pumps)
     rooms: dict[str, float] = field(default_factory=dict)
     # Hourly mean (0..1) of binary/status entities, e.g. {"dhw": 0.2}.
     flags: dict[str, float] = field(default_factory=dict)
@@ -64,6 +66,8 @@ class DayRecord:
     elec_heating: float | None
     heat_dhw: float | None
     elec_dhw: float | None
+    fuel: float | None = None
+    source_temp: float | None = None  # daily mean (ground heat pumps)
     # Number of hours the energy sums cover (23-25 on DST days).
     energy_hours: int = 24
 
@@ -79,6 +83,11 @@ def _sum(values: list[float | None]) -> float | None:
     if len(values) < MIN_ENERGY_HOURS or any(v is None for v in values):
         return None
     return sum(v for v in values if v is not None)
+
+
+def _mean(values: list[float | None]) -> float | None:
+    vals = [v for v in values if v is not None]
+    return sum(vals) / len(vals) if len(vals) >= 12 else None
 
 
 def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayRecord]:
@@ -103,6 +112,8 @@ def aggregate_days(hours: list[HourRecord], min_hours: int = 20) -> list[DayReco
                 elec_heating=_sum([r.elec_heating for r in recs]),
                 heat_dhw=_sum([r.heat_dhw for r in recs]),
                 elec_dhw=_sum([r.elec_dhw for r in recs]),
+                fuel=_sum([r.fuel for r in recs]),
+                source_temp=_mean([r.source_temp for r in recs]),
                 energy_hours=len(recs),
             )
         )

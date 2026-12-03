@@ -489,3 +489,58 @@ async def test_efficiency_fields_survive_settings_and_setup(
     data = (await client.receive_json())["result"]["entries"][0]
     assert "efficiency" in data and data["sun"]["configured"] is True
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_condensing_boiler_setup(hass: HomeAssistant, hass_ws_client) -> None:
+    """A gas condensing boiler: fuel meter, boiler sensors, settings round trip."""
+    from homeassistant.helpers import entity_registry as er
+
+    _states(hass)
+    hass.states.async_set(
+        "sensor.gas_meter",
+        "1234.5",
+        {"device_class": "gas", "unit_of_measurement": "m³", "state_class": "total_increasing"},
+    )
+    client = await hass_ws_client(hass)
+    options = {
+        **CONFIG,
+        "heat_source": "condensing",
+        "design_outdoor": -14.0,
+        "fuel": "sensor.gas_meter",
+        "fuel_efficiency": 0.93,
+        "return_temp": "sensor.thermostat_hc1_targetflowtemp",
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.runtime_data._fuel_factor("sensor.gas_meter") == 10.0
+
+    keys = {
+        e.translation_key
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+    }
+    assert "seasonal_efficiency" in keys
+    assert "return_below_limit" in keys
+    assert "cop_at_0" not in keys
+
+    await client.send_json(
+        {"id": 1, "type": "heat_curve_advisor/config", "entry_id": entry.entry_id}
+    )
+    result = (await client.receive_json())["result"]
+    assert "condensing" in result["heat_sources"]
+    await client.send_json(
+        {
+            "id": 2,
+            "type": "heat_curve_advisor/update",
+            "entry_id": entry.entry_id,
+            "config": result["config"],
+        }
+    )
+    assert (await client.receive_json())["result"]["saved"] is True
+    await hass.async_block_till_done()
+    assert entry.options["heat_source"] == "condensing"
+    assert entry.options["design_outdoor"] == -14.0
+    assert entry.options["fuel"] == "sensor.gas_meter"
+    assert entry.options["fuel_efficiency"] == 0.93
+    assert await hass.config_entries.async_unload(entry.entry_id)

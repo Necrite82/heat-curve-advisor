@@ -12,6 +12,7 @@ from .data import MIN_HEATING_FLOW, HourRecord, aggregate_days, exclusion_reason
 from .efficiency import EfficiencyResult, analyse_efficiency
 from .recommendation import WAIT_DAYS, Recommendation, recommend
 from .rooms import RoomConfig, RoomResult, analyse_rooms, bottleneck, sunny_days
+from .sources import profile
 
 # Hours of data needed after a curve change before recommending again.
 MIN_HOURS_AFTER_CHANGE = 72
@@ -30,7 +31,9 @@ class AnalysisConfig:
     night_start: int = 23
     night_end: int = 6
     max_valid_room: float = 24.0
-    cost_per_k: float = 0.025
+    cost_per_k: float | None = None  # None: rule of thumb of the heat source
+    heat_source: str = "air_hp"
+    fuel_efficiency: float | None = None  # None: rule of thumb of the heat source
 
 
 @dataclass
@@ -89,10 +92,12 @@ def run_analysis(
     """
     notes: list[str] = []
     days = aggregate_days(hours)
-    building = analyse_building(days)
-    efficiency = analyse_efficiency(days, hours)
+    building = analyse_building(days, config.heat_source, config.fuel_efficiency)
+    efficiency = analyse_efficiency(days, hours, config.heat_source, config.emitter)
     # Own data beats the rule of thumb for the cost of 1 K flow temperature.
-    cost_per_k = efficiency.cost_per_k or config.cost_per_k
+    cost_per_k = (
+        efficiency.cost_per_k or config.cost_per_k or profile(config.heat_source).cost_per_k
+    )
 
     # Data before `data_from` (set by the user, e.g. old night set-back) is
     # never used for curve and rooms.

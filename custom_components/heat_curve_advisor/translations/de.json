@@ -26,7 +26,9 @@
           "flow_actual": "Vorlauftemperatur Ist (optional)",
           "return_temp": "Rücklauftemperatur (optional)",
           "max_flow": "Maximale Vorlauftemperatur",
-          "curve_model": "Heizkurven-Art deines Reglers"
+          "curve_model": "Heizkurven-Art deines Reglers",
+          "heat_source": "Wärmeerzeuger",
+          "design_outdoor": "Norm-Außentemperatur"
         },
         "data_description": {
           "emitter": "Womit deine Räume beheizt werden. Fußbodenheizung reagiert träge; der Assistent wartet dann länger und schlägt kleinere Schritte vor.",
@@ -34,7 +36,9 @@
           "flow_actual": "Gemessene Vorlauftemperatur. Optional, für Prüfungen.",
           "return_temp": "Gemessene Rücklauftemperatur. Optional, für die Spreizung.",
           "max_flow": "Die am Regler eingestellte maximale Vorlauftemperatur. Empfehlungen gehen nie darüber.",
-          "curve_model": "Wie dein Regler die Heizkurve beschreibt. Wähle deinen Hersteller; wenn unsicher, „Unbekannt“ – dann kommen Empfehlungen in °C Vorlauf."
+          "curve_model": "Wie dein Regler die Heizkurve beschreibt. Wähle deinen Hersteller; wenn unsicher, „Unbekannt“ – dann kommen Empfehlungen in °C Vorlauf.",
+          "heat_source": "Was erzeugt die Wärme? Davon hängen Effizienz-Werte, Kosten je Grad Vorlauf und die Hinweise ab. Hybrid-Anlagen (Wärmepumpe + Kessel): vorerst den Haupterzeuger wählen.",
+          "design_outdoor": "Die kälteste Außentemperatur, für die das Haus ausgelegt ist (z. B. −10 °C in vielen Teilen Deutschlands, −14 °C in kalten Lagen). Steht oft im Heizlast-Bericht. Wird für den Hinweis „max. Vorlauf zu früh erreicht“ und die Frost-Bewertung der Räume genutzt."
         }
       },
       "curve": {
@@ -87,8 +91,12 @@
           "heat_dhw": "Wärmemenge Warmwasser",
           "elec_dhw": "Strom Warmwasser",
           "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)",
-          "compressor": "Verdichter läuft (optional)",
-          "sun": "Sonne: PV-Leistung oder Einstrahlung (optional)"
+          "compressor": "Verdichter bzw. Brenner läuft (optional)",
+          "sun": "Sonne: PV-Leistung oder Einstrahlung (optional)",
+          "fuel": "Brennstoff-Zähler: Gas, Öl oder Pellets (optional)",
+          "fuel_factor": "kWh je Einheit (optional)",
+          "fuel_efficiency": "Nutzungsgrad (optional)",
+          "source_temp": "Soletemperatur (optional)"
         },
         "data_description": {
           "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
@@ -96,8 +104,12 @@
           "heat_dhw": "Wärme für Warmwasser (kWh). Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
           "elec_dhw": "Strom für Warmwasser (kWh). Optional.",
           "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen.",
-          "compressor": "Ein/Aus-Entität des Verdichters, z. B. „Verdichter an“. Daraus werden die Starts pro Tag und die mittlere Laufzeit (Takten) berechnet.",
-          "sun": "Gemessene PV-Leistung, PV-Ertrag oder Einstrahlung, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger, weil die Räume dann noch Sonnenwärme gespeichert haben."
+          "compressor": "Ein/Aus-Entität des Verdichters (Wärmepumpe) oder Brenners (Kessel). Daraus werden Starts pro Tag und mittlere Laufzeit (Takten) berechnet.",
+          "sun": "Gemessene PV-Leistung, PV-Ertrag oder Einstrahlung, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger, weil die Räume dann noch Sonnenwärme gespeichert haben.",
+          "fuel": "Nur für Kessel: Gaszähler (m³ oder kWh), Öl (Liter) oder Pellets (kg). Ohne Wärmezähler wird daraus die Wärme geschätzt (als „geschätzt“ markiert). Ein gemessener Warmwasser-Wärmezähler wird abgezogen.",
+          "fuel_factor": "Leer lassen = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg; Zähler in kWh werden direkt genommen. Den genauen Gas-Wert (Brennwert × Zustandszahl) findest du auf der Gasrechnung.",
+          "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
+          "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet."
         }
       },
       "rooms": {
@@ -162,7 +174,9 @@
           "flow_actual": "Vorlauftemperatur Ist (optional)",
           "return_temp": "Rücklauftemperatur (optional)",
           "max_flow": "Maximale Vorlauftemperatur",
-          "curve_model": "Heizkurven-Art deines Reglers"
+          "curve_model": "Heizkurven-Art deines Reglers",
+          "heat_source": "Wärmeerzeuger",
+          "design_outdoor": "Norm-Außentemperatur"
         },
         "data_description": {
           "emitter": "Womit deine Räume beheizt werden. Fußbodenheizung reagiert träge; der Assistent wartet dann länger und schlägt kleinere Schritte vor.",
@@ -170,7 +184,9 @@
           "flow_actual": "Gemessene Vorlauftemperatur. Optional, für Prüfungen.",
           "return_temp": "Gemessene Rücklauftemperatur. Optional, für die Spreizung.",
           "max_flow": "Die am Regler eingestellte maximale Vorlauftemperatur. Empfehlungen gehen nie darüber.",
-          "curve_model": "Wie dein Regler die Heizkurve beschreibt. Wähle deinen Hersteller; wenn unsicher, „Unbekannt“ – dann kommen Empfehlungen in °C Vorlauf."
+          "curve_model": "Wie dein Regler die Heizkurve beschreibt. Wähle deinen Hersteller; wenn unsicher, „Unbekannt“ – dann kommen Empfehlungen in °C Vorlauf.",
+          "heat_source": "Was erzeugt die Wärme? Davon hängen Effizienz-Werte, Kosten je Grad Vorlauf und die Hinweise ab. Hybrid-Anlagen (Wärmepumpe + Kessel): vorerst den Haupterzeuger wählen.",
+          "design_outdoor": "Die kälteste Außentemperatur, für die das Haus ausgelegt ist (z. B. −10 °C in vielen Teilen Deutschlands, −14 °C in kalten Lagen). Steht oft im Heizlast-Bericht. Wird für den Hinweis „max. Vorlauf zu früh erreicht“ und die Frost-Bewertung der Räume genutzt."
         }
       },
       "curve": {
@@ -222,8 +238,12 @@
           "heat_dhw": "Wärmemenge Warmwasser",
           "elec_dhw": "Strom Warmwasser",
           "flag_entities": "Status-Entitäten, die die Auswertung stören (Warmwasser, Abtauen, EVU-Sperre, Heizstab …)",
-          "compressor": "Verdichter läuft (optional)",
-          "sun": "Sonne: PV-Leistung oder Einstrahlung (optional)"
+          "compressor": "Verdichter bzw. Brenner läuft (optional)",
+          "sun": "Sonne: PV-Leistung oder Einstrahlung (optional)",
+          "fuel": "Brennstoff-Zähler: Gas, Öl oder Pellets (optional)",
+          "fuel_factor": "kWh je Einheit (optional)",
+          "fuel_efficiency": "Nutzungsgrad (optional)",
+          "source_temp": "Soletemperatur (optional)"
         },
         "data_description": {
           "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
@@ -231,8 +251,12 @@
           "heat_dhw": "Wärme für Warmwasser (kWh). Stunden mit Warmwasserbereitung werden aus der Kurvenauswertung genommen.",
           "elec_dhw": "Strom für Warmwasser (kWh). Optional.",
           "flag_entities": "Optional: Ein/Aus-Entitäten, die „an“ sind, während die Wärmepumpe etwas anderes macht als normal zu heizen. Diese Stunden werden nicht ausgewertet. Typisch: Warmwasser laden, Abtauen (oft als „4-Wege-Ventil“ oder „Abtauen/Defrost“ angezeigt), EVU-Sperre, Heizstab. Wenn unsicher: leer lassen.",
-          "compressor": "Ein/Aus-Entität des Verdichters, z. B. „Verdichter an“. Daraus werden die Starts pro Tag und die mittlere Laufzeit (Takten) berechnet.",
-          "sun": "Gemessene PV-Leistung, PV-Ertrag oder Einstrahlung, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger, weil die Räume dann noch Sonnenwärme gespeichert haben."
+          "compressor": "Ein/Aus-Entität des Verdichters (Wärmepumpe) oder Brenners (Kessel). Daraus werden Starts pro Tag und mittlere Laufzeit (Takten) berechnet.",
+          "sun": "Gemessene PV-Leistung, PV-Ertrag oder Einstrahlung, keine Prognose. Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger, weil die Räume dann noch Sonnenwärme gespeichert haben.",
+          "fuel": "Nur für Kessel: Gaszähler (m³ oder kWh), Öl (Liter) oder Pellets (kg). Ohne Wärmezähler wird daraus die Wärme geschätzt (als „geschätzt“ markiert). Ein gemessener Warmwasser-Wärmezähler wird abgezogen.",
+          "fuel_factor": "Leer lassen = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg; Zähler in kWh werden direkt genommen. Den genauen Gas-Wert (Brennwert × Zustandszahl) findest du auf der Gasrechnung.",
+          "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
+          "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet."
         }
       },
       "rooms": {
@@ -357,6 +381,16 @@
         "restore": "Auf den Stand vor der Installation zurücksetzen",
         "keep": "So lassen, wie es jetzt ist"
       }
+    },
+    "heat_source": {
+      "options": {
+        "air_hp": "Luft-Wärmepumpe",
+        "ground_hp": "Sole/Wasser-Wärmepumpe (Erdwärme)",
+        "condensing": "Gas- oder Öl-Brennwertkessel",
+        "boiler": "Gas- oder Ölkessel ohne Brennwert",
+        "biomass": "Pellet- oder Holzkessel",
+        "district": "Fernwärme"
+      }
     }
   },
   "entity": {
@@ -417,7 +451,13 @@
         "name": "Warmwasser-Anteil"
       },
       "starts_per_day": {
-        "name": "Verdichterstarts pro Tag"
+        "name": "Starts pro Tag"
+      },
+      "seasonal_efficiency": {
+        "name": "Nutzungsgrad"
+      },
+      "return_below_limit": {
+        "name": "Stunden mit niedrigem Rücklauf"
       }
     },
     "button": {
@@ -457,15 +497,23 @@
     },
     "advice_spread_low": {
       "title": "Spreizung dauerhaft niedrig ({spread} K)",
-      "description": "{title}: Vor- und Rücklauf liegen im Heizbetrieb im Mittel nur {spread} K auseinander (üblich 4–8 K). Das ist bei Wärmepumpen mit hohem Volumenstrom nicht unbedingt ein Fehler; ein Fachbetrieb kann prüfen, ob die Pumpe kleiner laufen kann. Nur ein Hinweis – es wird nichts verändert."
+      "description": "{title}: Vor- und Rücklauf liegen im Heizbetrieb im Mittel nur {spread} K auseinander (üblich für diesen Wärmeerzeuger und diese Heizflächen: {band} K). Oft läuft die Pumpe stärker als nötig; bei Kesseln und Fernwärme steigt dadurch der Rücklauf. Ein Fachbetrieb kann Pumpe und hydraulischen Abgleich prüfen. Nur ein Hinweis – es wird nichts verändert."
     },
     "advice_spread_high": {
       "title": "Spreizung dauerhaft hoch ({spread} K)",
-      "description": "{title}: Vor- und Rücklauf liegen im Heizbetrieb im Mittel {spread} K auseinander (üblich 4–8 K). Das kann auf zu wenig Volumenstrom hinweisen (z. B. stark gedrosselte Ventile, Pumpe zu klein eingestellt). Nur ein Hinweis – es wird nichts verändert."
+      "description": "{title}: Vor- und Rücklauf liegen im Heizbetrieb im Mittel {spread} K auseinander (üblich: {band} K). Das kann auf zu wenig Volumenstrom hinweisen (z. B. stark gedrosselte Ventile, Pumpe zu klein eingestellt). Nur ein Hinweis – es wird nichts verändert."
     },
     "advice_curve_too_high": {
       "title": "Heizkurve höher als nötig – etwa {saving} % Einsparung möglich",
       "description": "{title}: Die Räume sind wärmer als ihre Sollwerte. Eine niedrigere Kurve würde nach der Auswertung etwa {saving} % Energie sparen. Details und den konkreten Vorschlag findest du auf der Seite „Heizkurven-Assistent“. Nur ein Hinweis – es wird nichts verändert."
+    },
+    "advice_condensing_return_high": {
+      "title": "Brennwerteffekt kaum genutzt – Rücklauf meist über {limit} °C",
+      "description": "{title}: In {share} % der Heizstunden lag der Rücklauf über {limit} °C (Mittel {median} °C). Darüber kondensiert ein Brennwertkessel kaum. Eine niedrigere Heizkurve oder ein hydraulischer Abgleich senkt den Rücklauf. Nur ein Hinweis – es wird nichts verändert."
+    },
+    "advice_district_return_high": {
+      "title": "Fernwärme-Rücklauf meist über {limit} °C",
+      "description": "{title}: In {share} % der Heizstunden lag der Rücklauf über {limit} °C (Mittel {median} °C). Viele Fernwärme-Versorger verlangen einen niedrigen Rücklauf; prüfe deine Technischen Anschlussbedingungen. Eine niedrigere Heizkurve oder ein hydraulischer Abgleich hilft meist. Nur ein Hinweis – es wird nichts verändert."
     }
   }
 }

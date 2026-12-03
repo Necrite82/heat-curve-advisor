@@ -26,7 +26,9 @@
           "flow_actual": "Flow temperature actual (optional)",
           "return_temp": "Return temperature (optional)",
           "max_flow": "Maximum flow temperature",
-          "curve_model": "Heating curve type of your controller"
+          "curve_model": "Heating curve type of your controller",
+          "heat_source": "Heat source",
+          "design_outdoor": "Design outdoor temperature"
         },
         "data_description": {
           "emitter": "What heats your rooms. Underfloor heating reacts slowly; the advisor then waits longer and suggests smaller steps.",
@@ -34,7 +36,9 @@
           "flow_actual": "Measured flow temperature. Optional, used for checks.",
           "return_temp": "Measured return temperature. Optional, used for the flow/return spread.",
           "max_flow": "The maximum flow temperature set on your controller. Recommendations never go above it.",
-          "curve_model": "How your controller describes the heating curve. Choose your manufacturer; if unsure, choose \"Unknown\" – you then get recommendations in °C flow temperature."
+          "curve_model": "How your controller describes the heating curve. Choose your manufacturer; if unsure, choose \"Unknown\" – you then get recommendations in °C flow temperature.",
+          "heat_source": "What produces the heat? Efficiency values, the cost per degree of flow temperature and the hints depend on it. Hybrid systems (heat pump + boiler): choose the main heat source for now.",
+          "design_outdoor": "The coldest outdoor temperature the house is designed for (often in the heat load report). Used for the hint \"max. flow reached too early\" and for judging rooms in frost."
         }
       },
       "curve": {
@@ -87,8 +91,12 @@
           "heat_dhw": "Heat produced – hot water",
           "elec_dhw": "Electricity used – hot water",
           "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)",
-          "compressor": "Compressor running (optional)",
-          "sun": "Sun: PV power or irradiance (optional)"
+          "compressor": "Compressor or burner running (optional)",
+          "sun": "Sun: PV power or irradiance (optional)",
+          "fuel": "Fuel meter: gas, oil or pellets (optional)",
+          "fuel_factor": "kWh per unit (optional)",
+          "fuel_efficiency": "Seasonal efficiency (optional)",
+          "source_temp": "Brine temperature (optional)"
         },
         "data_description": {
           "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
@@ -96,8 +104,12 @@
           "heat_dhw": "Heat delivered for hot water (kWh). Hours with hot water production are left out of the curve analysis.",
           "elec_dhw": "Electricity used for hot water (kWh). Optional.",
           "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty.",
-          "compressor": "On/off entity of the compressor. Used for starts per day and mean runtime (cycling).",
-          "sun": "Measured PV power, PV yield or irradiance, not a forecast. Nights after sunny days count less in the room analysis, because the rooms still hold solar heat."
+          "compressor": "On/off entity of the compressor (heat pump) or burner (boiler). Used for starts per day and mean runtime (cycling).",
+          "sun": "Measured PV power, PV yield or irradiance, not a forecast. Nights after sunny days count less in the room analysis, because the rooms still hold solar heat.",
+          "fuel": "Boilers only: gas meter (m³ or kWh), oil (litres) or pellets (kg). Without a heat meter the heat is estimated from it (marked as estimated). A metered hot water heat meter is subtracted.",
+          "fuel_factor": "Leave empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg; meters in kWh are used directly. The exact gas value is on your gas bill.",
+          "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
+          "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP."
         }
       },
       "rooms": {
@@ -162,7 +174,9 @@
           "flow_actual": "Flow temperature actual (optional)",
           "return_temp": "Return temperature (optional)",
           "max_flow": "Maximum flow temperature",
-          "curve_model": "Heating curve type of your controller"
+          "curve_model": "Heating curve type of your controller",
+          "heat_source": "Heat source",
+          "design_outdoor": "Design outdoor temperature"
         },
         "data_description": {
           "emitter": "What heats your rooms. Underfloor heating reacts slowly; the advisor then waits longer and suggests smaller steps.",
@@ -170,7 +184,9 @@
           "flow_actual": "Measured flow temperature. Optional, used for checks.",
           "return_temp": "Measured return temperature. Optional, used for the flow/return spread.",
           "max_flow": "The maximum flow temperature set on your controller. Recommendations never go above it.",
-          "curve_model": "How your controller describes the heating curve. Choose your manufacturer; if unsure, choose \"Unknown\" – you then get recommendations in °C flow temperature."
+          "curve_model": "How your controller describes the heating curve. Choose your manufacturer; if unsure, choose \"Unknown\" – you then get recommendations in °C flow temperature.",
+          "heat_source": "What produces the heat? Efficiency values, the cost per degree of flow temperature and the hints depend on it. Hybrid systems (heat pump + boiler): choose the main heat source for now.",
+          "design_outdoor": "The coldest outdoor temperature the house is designed for (often in the heat load report). Used for the hint \"max. flow reached too early\" and for judging rooms in frost."
         }
       },
       "curve": {
@@ -222,8 +238,12 @@
           "heat_dhw": "Heat produced – hot water",
           "elec_dhw": "Electricity used – hot water",
           "flag_entities": "Status entities that disturb the analysis (hot water, defrost, grid block, backup heater …)",
-          "compressor": "Compressor running (optional)",
-          "sun": "Sun: PV power or irradiance (optional)"
+          "compressor": "Compressor or burner running (optional)",
+          "sun": "Sun: PV power or irradiance (optional)",
+          "fuel": "Fuel meter: gas, oil or pellets (optional)",
+          "fuel_factor": "kWh per unit (optional)",
+          "fuel_efficiency": "Seasonal efficiency (optional)",
+          "source_temp": "Brine temperature (optional)"
         },
         "data_description": {
           "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
@@ -231,8 +251,12 @@
           "heat_dhw": "Heat delivered for hot water (kWh). Hours with hot water production are left out of the curve analysis.",
           "elec_dhw": "Electricity used for hot water (kWh). Optional.",
           "flag_entities": "Optional on/off entities that are \"on\" while the heat pump does something other than normal heating. Those hours are left out. Typical: hot water charging, defrost (often shown as \"4-way valve\" or \"defrost\"), grid operator block (EVU), backup heater. If unsure, leave empty.",
-          "compressor": "On/off entity of the compressor. Used for starts per day and mean runtime (cycling).",
-          "sun": "Measured PV power, PV yield or irradiance, not a forecast. Nights after sunny days count less in the room analysis, because the rooms still hold solar heat."
+          "compressor": "On/off entity of the compressor (heat pump) or burner (boiler). Used for starts per day and mean runtime (cycling).",
+          "sun": "Measured PV power, PV yield or irradiance, not a forecast. Nights after sunny days count less in the room analysis, because the rooms still hold solar heat.",
+          "fuel": "Boilers only: gas meter (m³ or kWh), oil (litres) or pellets (kg). Without a heat meter the heat is estimated from it (marked as estimated). A metered hot water heat meter is subtracted.",
+          "fuel_factor": "Leave empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg; meters in kWh are used directly. The exact gas value is on your gas bill.",
+          "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
+          "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP."
         }
       },
       "rooms": {
@@ -357,6 +381,16 @@
         "restore": "Restore the settings from before installation",
         "keep": "Keep everything as it is"
       }
+    },
+    "heat_source": {
+      "options": {
+        "air_hp": "Air source heat pump",
+        "ground_hp": "Ground source heat pump (brine/water)",
+        "condensing": "Gas or oil condensing boiler",
+        "boiler": "Gas or oil boiler (non-condensing)",
+        "biomass": "Pellet or wood boiler",
+        "district": "District heating"
+      }
     }
   },
   "entity": {
@@ -417,7 +451,13 @@
         "name": "Hot water share"
       },
       "starts_per_day": {
-        "name": "Compressor starts per day"
+        "name": "Starts per day"
+      },
+      "seasonal_efficiency": {
+        "name": "Seasonal efficiency"
+      },
+      "return_below_limit": {
+        "name": "Hours with low return temperature"
       }
     },
     "button": {
@@ -457,15 +497,23 @@
     },
     "advice_spread_low": {
       "title": "Flow/return spread constantly low ({spread} K)",
-      "description": "{title}: while heating, flow and return differ by only {spread} K on average (usual: 4–8 K). With heat pumps and a high flow rate this is not necessarily a fault; an installer can check whether the pump can run slower. Advice only – nothing is changed."
+      "description": "{title}: while heating, flow and return differ by only {spread} K on average (usual for this heat source and these emitters: {band} K). The pump often runs faster than needed; with boilers and district heating this raises the return temperature. An installer can check the pump and hydronic balancing. Advice only – nothing is changed."
     },
     "advice_spread_high": {
       "title": "Flow/return spread constantly high ({spread} K)",
-      "description": "{title}: while heating, flow and return differ by {spread} K on average (usual: 4–8 K). This can point to too little flow (e.g. strongly throttled valves, pump set too low). Advice only – nothing is changed."
+      "description": "{title}: while heating, flow and return differ by {spread} K on average (usual: {band} K). This can point to too little flow (e.g. strongly throttled valves, pump set too low). Advice only – nothing is changed."
     },
     "advice_curve_too_high": {
       "title": "Heating curve higher than needed – about {saving} % saving possible",
       "description": "{title}: the rooms are warmer than their targets. A lower curve would save about {saving} % energy according to the analysis. Details and the concrete suggestion are on the Heat Curve Advisor page. Advice only – nothing is changed."
+    },
+    "advice_condensing_return_high": {
+      "title": "Condensing hardly used – return mostly above {limit} °C",
+      "description": "{title}: in {share} % of the heating hours the return was above {limit} °C (mean {median} °C). Above that a condensing boiler hardly condenses. A lower heating curve or hydronic balancing lowers the return. Advice only – nothing is changed."
+    },
+    "advice_district_return_high": {
+      "title": "District heating return mostly above {limit} °C",
+      "description": "{title}: in {share} % of the heating hours the return was above {limit} °C (mean {median} °C). Many suppliers require a low return temperature; check your connection conditions. A lower heating curve or hydronic balancing usually helps. Advice only – nothing is changed."
     }
   }
 }

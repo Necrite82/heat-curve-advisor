@@ -13,6 +13,7 @@ from statistics import median
 
 from .data import DayRecord, HourRecord, exclusion_reason
 from .regression import LinearFit, robust_linear_fit
+from .sources import FUEL_SOURCES, HEAT_PUMPS, profile, spread_band
 
 # Daily COP outside this range is a metering problem, not a heat pump.
 COP_MIN, COP_MAX = 1.0, 8.0
@@ -23,8 +24,8 @@ MIN_DAY_ELEC_KWH = 0.3
 MAX_DAY_TEMP = 15.0
 # Hours count as "heating" for the spread above this heat per hour.
 MIN_HOUR_HEAT_KWH = 0.2
-# Spread (flow - return) outside this band is worth a hint (K).
-SPREAD_LOW, SPREAD_HIGH = 4.0, 8.0
+# Seasonal efficiency of a boiler (heat / fuel) outside this is a metering issue.
+EFF_MIN, EFF_MAX = 0.5, 1.1
 # Hours of heating needed before the spread is judged.
 MIN_SPREAD_HOURS = 48
 # Own cost per K flow temperature is only trusted inside this band.
@@ -65,6 +66,13 @@ class EfficiencyResult:
     runtime_minutes: float | None = None  # mean runtime per start
     cost_per_k: float | None = None  # own: energy share per K flow temperature
     cost_quality: str | None = None
+    source: str = "air_hp"
+    spread_low: float | None = None  # usual band for this heat source and emitter
+    spread_high: float | None = None
+    seasonal_efficiency: float | None = None  # boilers: heat / fuel (0..1)
+    return_median: float | None = None  # °C while heating
+    return_limit: float | None = None  # condensing / district heating
+    below_limit_share: float | None = None  # share of heating hours below return_limit
     notes: list[str] = field(default_factory=list)
 
 
@@ -103,14 +111,20 @@ def analyse_cop(days: list[DayRecord]) -> CopResult | None:
     )
 
 
-def own_cost_per_k(days: list[DayRecord], hours: list[HourRecord]) -> tuple[float, str] | None:
+def own_cost_per_k(
+    days: list[DayRecord], hours: list[HourRecord], source: str = "air_hp"
+) -> tuple[float, str] | None:
     """Energy share per K flow temperature, from the user's own COP data.
 
     The COP of a heat pump depends on the lift = flow - outdoor temperature
     (Carnot). Fitting the daily COP against the daily lift gives dCOP/dK;
     1 K more flow at the same outdoor temperature is 1 K more lift, so the
     electricity changes by -dCOP/dK / COP. Returns (share, quality) or None.
+    Ground source heat pumps use the brine temperature instead of outdoors
+    (and need it); other heat sources have no COP.
     """
+    if source not in HEAT_PUMPS:
+        return None
     flow_by_day: dict = {}
     for h in hours:
         flow = h.flow_actual if h.flow_actual is not None else h.flow_target
@@ -124,9 +138,10 @@ def own_cost_per_k(days: list[DayRecord], hours: list[HourRecord]) -> tuple[floa
     for d in days:
         cop = _day_cop(d)
         flows = flow_by_day.get(d.day, [])
-        if cop is None or d.t_out > MAX_DAY_TEMP or len(flows) < 6:
+        cold_side = d.source_temp if source == "ground_hp" else d.t_out
+        if cop is None or cold_side is None or d.t_out > MAX_DAY_TEMP or len(flows) < 6:
             continue
-        xs.append(sum(flows) / len(flows) - d.t_out)
+        xs.append(sum(flows) / len(flows) - cold_side)
         ys.append(cop)
     if len(xs) < 7:
         return None
@@ -198,14 +213,48 @@ def count_starts(
     return round(starts / days, 1), run_min
 
 
-def analyse_efficiency(days: list[DayRecord], hours: list[HourRecord]) -> EfficiencyResult:
-    """COP curve, period values, hot water share and spread."""
-    res = EfficiencyResult()
-    res.cop = analyse_cop(days)
-    res.cop_period = _rounded(
-        _period_ratio([d.heat_heating for d in days], [d.elec_heating for d in days]), 2
-    )
-    res.cop_dhw = _rounded(_period_ratio([d.heat_dhw for d in days], [d.elec_dhw for d in days]), 2)
+def _heating_returns(hours: list[HourRecord]) -> list[float]:
+    return [
+        h.return_temp
+        for h in hours
+        if h.return_temp is not None
+        and not exclusion_reason(h)
+        and (h.heat_heating is None or h.heat_heating >= MIN_HOUR_HEAT_KWH)
+        and (h.flow_target is None or h.flow_target >= 20.0)
+    ]
+
+
+def analyse_efficiency(
+    days: list[DayRecord],
+    hours: list[HourRecord],
+    source: str = "air_hp",
+    emitter: str = "radiators",
+) -> EfficiencyResult:
+    """Efficiency figures that fit the heat source (COP, boiler efficiency, returns)."""
+    res = EfficiencyResult(source=source)
+    res.spread_low, res.spread_high = spread_band(source, emitter)
+    if source in HEAT_PUMPS:
+        res.cop = analyse_cop(days)
+        res.cop_period = _rounded(
+            _period_ratio([d.heat_heating for d in days], [d.elec_heating for d in days]), 2
+        )
+        res.cop_dhw = _rounded(
+            _period_ratio([d.heat_dhw for d in days], [d.elec_dhw for d in days]), 2
+        )
+    if source in FUEL_SOURCES:
+        heat = [
+            (d.heat_heating or 0.0) + (d.heat_dhw or 0.0) if d.heat_heating is not None else None
+            for d in days
+        ]
+        eff = _period_ratio(heat, [d.fuel for d in days])
+        if eff is not None and EFF_MIN <= eff <= EFF_MAX:
+            res.seasonal_efficiency = round(eff, 3)
+    limit = profile(source).return_limit
+    returns = _heating_returns(hours)
+    if limit is not None and len(returns) >= MIN_SPREAD_HOURS:
+        res.return_limit = limit
+        res.return_median = round(median(returns), 1)
+        res.below_limit_share = round(sum(1 for r in returns if r < limit) / len(returns), 3)
     for attr, (a, b) in (
         ("dhw_share_heat", ("heat_dhw", "heat_heating")),
         ("dhw_share_elec", ("elec_dhw", "elec_heating")),
@@ -216,7 +265,7 @@ def analyse_efficiency(days: list[DayRecord], hours: list[HourRecord]) -> Effici
         if both and total > 0:
             setattr(res, attr, round(sum(x for x, _ in both) / total, 3))
     res.spread, res.spread_hours = analyse_spread(hours)
-    own = own_cost_per_k(days, hours)
+    own = own_cost_per_k(days, hours, source)
     if own is not None:
         res.cost_per_k = round(own[0], 4)
         res.cost_quality = own[1]
