@@ -3,7 +3,9 @@
 // action is pressing the integration's own "I changed the curve" button.
 // Admins also get a settings tab (hca-settings.js).
 
-import { HcaSettings, SETTINGS_CSS } from "./hca-settings.js";
+// Load the settings module with the same version query as this file, so a
+// browser never combines a new panel with a cached old settings file.
+const { HcaSettings, SETTINGS_CSS } = await import(`./hca-settings.js${new URL(import.meta.url).search}`);
 
 const TXT = {
   de: {
