@@ -242,10 +242,11 @@ svg text{font:13px sans-serif;fill:var(--mute);paint-order:stroke;stroke:var(--c
 input[type=range]{width:100%;height:40px;accent-color:var(--warm);margin:0}
 .rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}
 .room{border-radius:16px;padding:14px;color:#fff;position:relative;min-height:108px}
-.room small{display:block;font-size:13px;opacity:.95;padding-right:64px}
+.room .rh{display:flex;justify-content:space-between;align-items:flex-start;gap:6px;flex-wrap:wrap}
+.room small{display:block;font-size:13px;opacity:.95;flex:1 1 auto;overflow-wrap:anywhere}
 .room b{font-size:26px;font-weight:700;line-height:1.15}
 .room em{font-style:normal;font-size:13px;display:block;margin-top:4px}
-.badge{position:absolute;top:10px;right:10px;font-size:11px;font-weight:600;background:rgba(0,0,0,.25);border-radius:999px;padding:2px 8px}
+.badge{flex:0 0 auto;font-size:11px;font-weight:600;background:rgba(0,0,0,.18);border-radius:999px;padding:2px 8px;white-space:nowrap}
 .room.low{outline:3px solid var(--ink);outline-offset:2px}
 .legend-r{font-size:13px;margin-top:8px}.legend-r i{display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:-1px;margin:0 4px 0 10px}.legend-r i:first-child{margin-left:0}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
@@ -506,7 +507,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       const badge = x.extra_heat ? t.extraHeat : x.bottleneck ? t.bottleneck : "";
       const cold = x.deviation_cold != null ? ` · ${x.deviation_cold > 0 ? "+" : ""}${this.num(x.deviation_cold)} K @ ${this.num(x.judged_at, 0)} °C` : ` · ${t.noData}`;
       const [bg, fg] = col(d);
-      return `<div class="room${x.bottleneck ? " low" : ""}" style="background:${bg};color:${fg}">${badge ? `<span class="badge">${esc(badge)}</span>` : ""}<small>${esc(x.name)}</small><b>${v == null ? "–" : this.num(v)} °C</b><em>${esc(fill(t.wish, { s: this.num(x.target) }))}${esc(cold)}</em></div>`;
+      return `<div class="room${x.bottleneck ? " low" : ""}" style="background:${bg};color:${fg}"><div class="rh"><small>${esc(x.name)}</small>${badge ? `<span class="badge">${esc(badge)}</span>` : ""}</div><b>${v == null ? "–" : this.num(v)} °C</b><em>${esc(fill(t.wish, { s: this.num(x.target) }))}${esc(cold)}</em></div>`;
     }).join("");
     this._draw(e);
     this._drawCop(e);
