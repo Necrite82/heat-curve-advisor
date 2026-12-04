@@ -184,7 +184,10 @@ const CSS = `
 :host{display:block;--warm:#f4511e;--amber:#ffb74d;--cool:#1e88e5;--ok:#2e9d5b;--bg:var(--primary-background-color);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color);--mute:var(--secondary-text-color);--line:var(--divider-color,#ddd);background:var(--bg);color:var(--ink);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
 *{box-sizing:border-box;min-width:0}
 .bar{display:flex;align-items:center;gap:8px;height:var(--header-height,56px);padding:0 8px;border-bottom:1px solid var(--line);background:var(--app-header-background-color,var(--card));color:var(--app-header-text-color,var(--ink))}
-.bar .t{font-size:20px;font-weight:500;flex:1}
+.bar .t{font-size:20px;font-weight:500;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar #refresh .ic{font-size:18px;line-height:1}
+@media(max-width:700px){.bar{flex-wrap:wrap;height:auto;min-height:var(--header-height,56px);padding:4px 8px 8px}.bar .t{font-size:18px}
+.bar .tabs{order:5;flex:1 1 100%}.bar .tabs button{flex:1}.bar #refresh .lb{display:none}}
 .tabs{display:flex;gap:4px}.tabs button[aria-selected=true]{background:var(--primary-color,#03a9f4);color:#fff;border-color:transparent}
 .bar select,.bar button{font:inherit;font-size:14px;background:transparent;color:inherit;border:1px solid var(--line);border-radius:8px;padding:6px 10px;min-height:36px;cursor:pointer}
 .wrap{max-width:1240px;margin:0 auto;padding:16px max(2vw,12px) 40px}
@@ -283,7 +286,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const tabs = admin && e ? `<div class="tabs" role="tablist"><button role="tab" id="tabO" aria-selected="${this._tab === "overview"}">${esc(t.tabOverview)}</button><button role="tab" id="tabS" aria-selected="${this._tab === "settings"}">${esc(t.tabSettings)}</button></div>` : "";
     const content = !e ? `<p>${esc(this._data?.error || t.none)}</p>` : this._tab === "settings" ? `<div id="sx"></div>` : this._body(e);
     this.shadowRoot.innerHTML = `<style>${CSS}${SETTINGS_CSS}</style>
-      <div class="bar"><ha-menu-button></ha-menu-button><span class="t">${esc(t.title)}</span>${tabs}${sel}<button id="refresh">${esc(t.refresh)}</button></div>
+      <div class="bar"><ha-menu-button></ha-menu-button><span class="t">${esc(t.title)}</span>${tabs}${sel}<button id="refresh" title="${esc(t.refresh)}" aria-label="${esc(t.refresh)}"><span class="ic">↻</span> <span class="lb">${esc(t.refresh)}</span></button></div>
       <div class="wrap">${content}</div>`;
     const mb = this.shadowRoot.querySelector("ha-menu-button");
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }

@@ -196,7 +196,11 @@ export const SETTINGS_CSS = `
 .sx ul.chg{margin:6px 0 10px;padding-left:20px;font-size:14px}
 .sx .savebar{position:sticky;bottom:0;display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 16px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 -4px 16px rgba(0,0,0,.12)}
 .sx .savebar .msg{flex:1;font-size:14px}
-@media(max-width:700px){.sx .f{grid-template-columns:minmax(0,1fr)}.sx .row{grid-template-columns:minmax(0,1fr) 72px 60px 64px 92px}}
+.sx .row .h{overflow-wrap:anywhere}
+@media(max-width:700px){.sx .f{grid-template-columns:minmax(0,1fr)}
+.sx .row{grid-template-columns:repeat(3,minmax(0,1fr)) auto;row-gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.sx .row>:first-child{grid-column:1/-1;text-align:left}
+.sx .row.head{border-bottom:0;padding-bottom:0}.sx .row.head>:first-child{display:none}}
 `;
 
 export class HcaSettings {
