@@ -64,6 +64,7 @@ const TXT = {
     noModel: "Für die Regler die Heizkurven-Art in den Einstellungen der Integration wählen.",
     cold: "kalt", mild: "mild",
     rooms: "Räume in kalten Nächten",
+    legCool: "kühler als gewünscht", legComfort: "Wohlfühlbereich (±0,5 K um deinen Wunsch)", legWarm: "wärmer als gewünscht",
     wish: "Wunsch {s} °C", bottleneck: "Engpass", extraHeat: "Fremdwärme", noData: "noch keine Auswertung",
     house: "Dein Haus",
     heatLoss: "Wärmeverlust je Grad Unterschied", limit: "Heizgrenze – darüber braucht das Haus keine Heizung",
@@ -138,6 +139,7 @@ const TXT = {
     noModel: "Choose the heating curve type in the integration's settings to use the sliders.",
     cold: "cold", mild: "mild",
     rooms: "Rooms on cold nights",
+    legCool: "cooler than wanted", legComfort: "comfort range (±0.5 K around your target)", legWarm: "warmer than wanted",
     wish: "Target {s} °C", bottleneck: "Bottleneck", extraHeat: "Extra heat", noData: "not analysed yet",
     house: "Your house",
     heatLoss: "Heat loss per degree of difference", limit: "Heating limit – above it the house needs no heating",
@@ -179,11 +181,14 @@ const binned = (pts) => {
   return [...m.entries()].map(([t, b]) => ({ t, v: b.s / b.n, n: b.n })).sort((a, b) => a.t - b.t);
 };
 
+// Rooms within ±COMFORT K of their target count as comfortable (yellow).
+const COMFORT = 0.5;
+
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
 
 const CSS = `
-:host{display:block;--warm:#f4511e;--amber:#ffb74d;--cool:#1e88e5;--ok:#2e9d5b;--bg:var(--primary-background-color);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color);--mute:var(--secondary-text-color);--line:var(--divider-color,#ddd);background:var(--bg);color:var(--ink);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
+:host{display:block;--comfort:#f5c94a;--hot:#ef6c00;--warm:#f4511e;--amber:#ffb74d;--cool:#1e88e5;--ok:#2e9d5b;--bg:var(--primary-background-color);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color);--mute:var(--secondary-text-color);--line:var(--divider-color,#ddd);background:var(--bg);color:var(--ink);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
 *{box-sizing:border-box;min-width:0}
 .bar{display:flex;align-items:center;gap:8px;height:var(--header-height,56px);padding:0 8px;border-bottom:1px solid var(--line);background:var(--app-header-background-color,var(--card));color:var(--app-header-text-color,var(--ink))}
 .bar .t{font-size:20px;font-weight:500;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -242,6 +247,7 @@ input[type=range]{width:100%;height:40px;accent-color:var(--warm);margin:0}
 .room em{font-style:normal;font-size:13px;display:block;margin-top:4px}
 .badge{position:absolute;top:10px;right:10px;font-size:11px;font-weight:600;background:rgba(0,0,0,.25);border-radius:999px;padding:2px 8px}
 .room.low{outline:3px solid var(--ink);outline-offset:2px}
+.legend-r{font-size:13px;margin-top:8px}.legend-r i{display:inline-block;width:12px;height:12px;border-radius:4px;vertical-align:-1px;margin:0 4px 0 10px}.legend-r i:first-child{margin-left:0}
 .figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
 .fg{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px}
 .fg b{display:block;font-size:clamp(22px,2.6vw,30px);font-weight:700;white-space:nowrap}.fg span{font-size:13px;color:var(--mute)}.fg span{display:block}
@@ -427,7 +433,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
         <div class="legend"><span><i style="background:var(--warm)"></i>${esc(t.set)}</span><span><i style="background:var(--cool)"></i>${esc(t.measured)}</span>${(e.curve.points_before || []).length ? `<span><i style="background:var(--mute)"></i>${esc(t.before)}</span>` : ""}${e.curve.model ? `<span><i style="background:var(--ink)"></i>${esc(t.whatIf)}</span>` : ""}<span><i style="background:var(--mute)"></i>${esc(t.maxFlow)}</span></div>
         ${e.curve.model ? `<div class="ctl">${sliders}</div><div class="mute" id="whatT"></div><button class="btn ghost" id="reset">${esc(t.reset)}</button>` : `<p class="mute">${esc(t.noModel)}</p>`}
       </section></div>
-      <h3>${esc(t.rooms)}</h3><div class="rooms" id="rooms"></div>
+      <h3>${esc(t.rooms)}</h3><div class="rooms" id="rooms"></div><p class="mute legend-r"><i style="background:linear-gradient(90deg,#cfe6fb,var(--cool))"></i>${esc(t.legCool)} <i style="background:var(--comfort)"></i>${esc(t.legComfort)} <i style="background:linear-gradient(90deg,#fde3b4,var(--hot))"></i>${esc(t.legWarm)}</p>
       ${figs.length ? `<h3>${esc(t.house)}</h3><div class="figs">${figs.map(([v, l]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
       ${this._eff(e)}`;
   }
@@ -486,12 +492,21 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const out = this.state(e.entities.outdoor), flow = this.state(e.entities.flow_target);
     const nowT = r.getElementById("nowT");
     if (nowT) nowT.textContent = out != null ? fill(t.now, { t: this.num(out), v: this.num(flow, 0) }) : "";
-    const col = (d) => { if (d == null) return "var(--mute)"; const k = Math.max(-1, Math.min(1, d / 1.5)); return k < 0 ? `color-mix(in srgb,var(--cool) ${Math.round(55 + 45 * -k)}%,var(--amber))` : `color-mix(in srgb,var(--warm) ${Math.round(55 + 45 * k)}%,var(--amber))`; };
+    // Yellow comfort band of ±0.5 K around the target; only clear deviations
+    // turn blue (cooler) or orange (warmer), gradually. Returns [background, text].
+    const col = (d) => {
+      if (d == null) return ["var(--mute)", "#fff"];
+      if (Math.abs(d) <= COMFORT) return ["var(--comfort)", "#3b2f00"];
+      // light blue -> blue (≥ 2 K too cool); light orange -> orange (≥ 2.5 K too warm)
+      if (d < 0) { const p = Math.min(1, (-d - COMFORT) / 1.5); return [`color-mix(in srgb,var(--cool) ${Math.round(25 + 75 * p)}%,#cfe6fb)`, p < 0.45 ? "#10233a" : "#fff"]; }
+      const p = Math.min(1, (d - COMFORT) / 2); return [`color-mix(in srgb,var(--hot) ${Math.round(25 + 75 * p)}%,#fde3b4)`, p < 0.45 ? "#3b2200" : "#fff"];
+    };
     r.getElementById("rooms").innerHTML = e.rooms.map((x) => {
       const v = this.state(x.entity_id), d = v == null ? null : v - x.target;
       const badge = x.extra_heat ? t.extraHeat : x.bottleneck ? t.bottleneck : "";
       const cold = x.deviation_cold != null ? ` · ${x.deviation_cold > 0 ? "+" : ""}${this.num(x.deviation_cold)} K @ ${this.num(x.judged_at, 0)} °C` : ` · ${t.noData}`;
-      return `<div class="room${x.bottleneck ? " low" : ""}" style="background:${col(d)}">${badge ? `<span class="badge">${esc(badge)}</span>` : ""}<small>${esc(x.name)}</small><b>${v == null ? "–" : this.num(v)} °C</b><em>${esc(fill(t.wish, { s: this.num(x.target) }))}${esc(cold)}</em></div>`;
+      const [bg, fg] = col(d);
+      return `<div class="room${x.bottleneck ? " low" : ""}" style="background:${bg};color:${fg}">${badge ? `<span class="badge">${esc(badge)}</span>` : ""}<small>${esc(x.name)}</small><b>${v == null ? "–" : this.num(v)} °C</b><em>${esc(fill(t.wish, { s: this.num(x.target) }))}${esc(cold)}</em></div>`;
     }).join("");
     this._draw(e);
     this._drawCop(e);
