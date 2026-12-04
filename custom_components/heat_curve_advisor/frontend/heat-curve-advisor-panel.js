@@ -265,6 +265,11 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     this._what = null;
     this._msg = "";
     this._tab = "overview";
+    // Home Assistant may set properties before this element is defined (the
+    // module loads asynchronously); such values would hide the setters below.
+    for (const key of ["narrow", "hass"]) {
+      if (Object.prototype.hasOwnProperty.call(this, key)) { const v = this[key]; delete this[key]; this[key] = v; }
+    }
   }
   set hass(h) {
     const first = !this._hass;
