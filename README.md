@@ -36,7 +36,7 @@ See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
 
 The first useful results need about one to two weeks of heating data (long-term statistics). Nothing is changed on your heating system.
 
-### What version 0.6 provides
+### What version 0.7 provides
 
 - Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
 - **Sidebar page "Heat Curve Advisor"**: mode (advice only / writes automatically), recommendation with old → new values and reasons, interactive heating curve with "what if" sliders, rooms and building figures
@@ -46,6 +46,8 @@ The first useful results need about one to two weeks of heating data (long-term 
 - Buttons: "I changed the heating curve" (starts an observation period), "Recalculate now"
 - Optional virtual room sensor; writing it to the controller only after explicit opt-in with risk acceptance, plus a switch to stop immediately
 - Original settings saved once after installation (never overwritten automatically); restore them from the options menu after a preview and explicit confirmation
+- **Energy & costs** on the sidebar page: now (kW, €/h with grid share), today (kWh heating / hot water, costs), average price of the last 7 days. The what-if sliders and the recommendation also show the estimated € per day and month. Price source of your choice: as in the Energy dashboard (default), your own entity or a fixed value; fixed monthly costs (standing charge, meter) in a separate field, never mixed into the kWh price. PV and battery energy can count as free (grid share from the Energy dashboard). Costs are booked **per finished hour with the price of that hour** and kept as a long-term statistic – a later price or supplier change never changes the past. New sensors: heating costs today, energy today.
+- With nights at similar outdoor temperatures a **parallel shift** can already be recommended; the learning view says what is still missing instead of showing 100 %.
 - **Heat sources**: air/ground source heat pump, gas/oil condensing or non-condensing boiler, pellets/wood, district heating. Efficiency figures, the cost per K flow temperature (rule of thumb per heat source until own data exists), the usual flow/return spread (per heat source and emitter) and the hints follow the heat source. Boilers can use a fuel meter (m³, litres, kg or kWh) – the heat is then estimated and marked as such. Design outdoor temperature configurable.
 - Boilers: seasonal efficiency (with heat meter), condensing check (share of heating hours with return below 55 °C). District heating: return temperature check. Ground source heat pumps: own cost per K from COP vs. flow − brine temperature
 - **Efficiency**: daily COP over outdoor temperature (with chart), heating and hot water COP for the period, hot water share, flow/return spread, compressor starts per day and mean runtime (optional on/off entity)

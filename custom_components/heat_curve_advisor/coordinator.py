@@ -35,7 +35,7 @@ from .analysis.efficiency import count_starts
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
 from .analysis.overrides import analyse_param_history
 from .analysis.rooms import RoomConfig
-from .analysis.sources import fuel_factor
+from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS, fuel_factor
 from .const import (
     CONF_ADVICE,
     CONF_COMPRESSOR,
@@ -77,6 +77,7 @@ from .const import (
     STORAGE_VERSION,
     UPDATE_INTERVAL,
 )
+from .costs import CostTracker
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -147,6 +148,10 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self.baseline: dict[str, Any] | None = None
         # Settings right before the last restore (to undo a restore).
         self.pre_restore: dict[str, Any] | None = None
+        self.costs = CostTracker(hass, entry.entry_id, entry.title)
+        # Today's finished hours (kWh) and the heating energy per day (what-if).
+        self.today_energy: dict[str, float | None] = {}
+        self.heating_per_day: float | None = None
 
     @property
     def conf(self) -> dict[str, Any]:
@@ -185,6 +190,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self._last_params = stored.get("params")
         self.baseline = stored.get("baseline")
         self.pre_restore = stored.get("pre_restore")
+        await self.costs.async_load()
 
     async def _async_save(self) -> None:
         await self._store.async_save(
@@ -471,6 +477,14 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         result = await self.hass.async_add_executor_job(
             run_analysis, hours, cfg, dt_util.utcnow(), self.last_change, self.data_from
         )
+        factor = float(
+            conf.get(CONF_FUEL_FACTOR) or (self._fuel_factor(fuel_id) if fuel_id else 1.0)
+        )
+        self._energy_today(hours, conf.get(CONF_HEAT_SOURCE, "air_hp"), factor)
+        try:
+            await self.costs.async_update(hours, conf, end, factor)
+        except Exception:  # costs must never break the analysis
+            _LOGGER.exception("Updating the costs failed")
         if conf.get(CONF_COMPRESSOR) and result.efficiency is not None:
             cycling = await self._cycling(conf[CONF_COMPRESSOR], end)
             if cycling is not None:
@@ -478,6 +492,31 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         t_design = float(conf.get(CONF_DESIGN_OUTDOOR, -10.0))
         self._sync_advice(build_advice(result, t_design) if conf.get(CONF_ADVICE, True) else [])
         return result
+
+    def _energy_today(self, hours: list[HourRecord], source: str, factor: float) -> None:
+        """kWh of today's finished hours (heating / hot water) and heating per day."""
+        today = dt_util.as_local(dt_util.utcnow()).date()
+        heat_pump = source in HEAT_PUMPS
+
+        def part(rec: HourRecord, dhw: bool) -> float | None:
+            if heat_pump:
+                return rec.elec_dhw if dhw else rec.elec_heating
+            if source in FUEL_SOURCES:
+                return None if dhw else (rec.fuel / factor if rec.fuel is not None else None)
+            return rec.heat_dhw if dhw else rec.heat_heating
+
+        todays = [r for r in hours if r.local_date == today]
+        heat = [v for r in todays if (v := part(r, False)) is not None]
+        dhw = [v for r in todays if (v := part(r, True)) is not None]
+        self.today_energy = {
+            "heating": round(sum(heat), 2) if heat else None,
+            "dhw": round(sum(dhw), 2) if dhw else None,
+        }
+        week_start = dt_util.utcnow() - timedelta(days=7)
+        week = [r for r in hours if r.start >= week_start]
+        vals = [v for r in week if (v := part(r, False)) is not None]
+        days = len({r.local_date for r in week})
+        self.heating_per_day = round(sum(vals) / days, 2) if vals and days >= 1 else None
 
     def _fuel_factor(self, entity_id: str) -> float:
         """kWh per unit of the fuel meter (energy meters are read in kWh)."""

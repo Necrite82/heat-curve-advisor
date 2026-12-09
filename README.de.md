@@ -36,7 +36,7 @@ Vollständiges Konzept: [docs/concept.de.md](docs/concept.de.md)
 
 Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzeitstatistik). An der Heizung wird nichts verändert.
 
-### Was Version 0.6 kann
+### Was Version 0.7 kann
 
 - Sensoren: Gebäude-Wärmeverlust, Heizgrenze, Heizlast bei −10/−15/−20 °C, gemessene Kurvensteigung und Vorlauf bei 0 °C, Außentemperatur bei Erreichen des max. Vorlaufs, Engpassraum, Empfehlung (mit Parametern alt/neu, Begründung und Kostenwirkung), Datenstunden
 - **Seite „Heizkurven-Assistent“ in der Seitenleiste**: Modus (nur Beratung / schreibt selbst), Empfehlung mit alt → neu und Begründung, interaktive Heizkurve mit „Was wäre wenn“-Reglern, Räume und Hauswerte
@@ -46,6 +46,8 @@ Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzei
 - Buttons: „Ich habe die Heizkurve geändert“ (startet Beobachtungsphase), „Jetzt neu berechnen“
 - Optional virtueller Raumfühler; Schreiben in die Regelung nur nach ausdrücklichem Einschalten mit Risiko-Bestätigung, plus Schalter zum sofortigen Stoppen
 - Ausgangswerte der Regelung werden einmal nach der Installation gesichert (nie automatisch überschrieben); Wiederherstellen im Optionsmenü nach Vorschau und ausdrücklicher Bestätigung
+- **Strom & Kosten** auf der Seite: jetzt (kW, €/h mit Netzanteil), heute (kWh Heizen / Warmwasser, Kosten), Ø Preis der letzten 7 Tage. Die „Was wäre wenn“-Regler und die Empfehlung zeigen zusätzlich die geschätzten € pro Tag und Monat. Preisquelle frei wählbar: wie im Energie-Dashboard (Voreinstellung), eigene Entität oder fester Wert; feste Kosten pro Monat (Grundpreis, Zähler) in einem eigenen Feld, nie im kWh-Preis. Strom aus PV und Akku kann kostenlos zählen (Netzanteil aus dem Energie-Dashboard). Die Kosten werden **je abgeschlossener Stunde mit dem Preis dieser Stunde** festgeschrieben und als Langzeitstatistik gespeichert – ein späterer Preis- oder Anbieterwechsel ändert die Vergangenheit nie. Neue Sensoren: Heizkosten heute, Energie heute.
+- Bei Nächten mit ähnlicher Außentemperatur ist schon eine **Parallelverschiebung** möglich; die Lernanzeige sagt, was noch fehlt, statt 100 % zu zeigen.
 - **Wärmeerzeuger**: Luft-/Sole-Wärmepumpe, Gas-/Öl-Brennwert- oder Niedertemperaturkessel, Pellets/Holz, Fernwärme. Effizienz-Werte, Kosten je K Vorlauf (Faustwert je Wärmeerzeuger, bis eigene Daten da sind), übliche Spreizung (je Wärmeerzeuger und Heizfläche) und Hinweise richten sich danach. Kessel können einen Brennstoff-Zähler nutzen (m³, Liter, kg oder kWh) – die Wärme wird dann geschätzt und so gekennzeichnet. Norm-Außentemperatur einstellbar.
 - Kessel: Nutzungsgrad (mit Wärmezähler), Brennwert-Prüfung (Anteil der Heizstunden mit Rücklauf unter 55 °C). Fernwärme: Rücklauf-Prüfung. Sole-Wärmepumpen: eigene Kosten je K aus Arbeitszahl gegen Vorlauf − Soletemperatur
 - **Effizienz**: Arbeitszahl je Tag über Außentemperatur (mit Grafik), Arbeitszahl Heizen und Warmwasser im Zeitraum, Warmwasser-Anteil, Spreizung Vor-/Rücklauf, Verdichterstarts pro Tag und mittlere Laufzeit (optionale Ein/Aus-Entität)

@@ -50,6 +50,13 @@ const T = {
     fuel_factor: "kWh je Einheit (optional)", fuel_factor_h: "Leer = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg. Genauer Gas-Wert steht auf der Gasrechnung.",
     fuel_efficiency: "Nutzungsgrad (optional)", fuel_efficiency_h: "Leer = Faustwert: Brennwert 0,95, ohne Brennwert 0,85, Pellets/Holz 0,85.",
     source_temp: "Soletemperatur (optional)", source_temp_h: "Nur Sole/Wasser-Wärmepumpe: Sole-Eintritt. Damit werden die Kosten je Grad aus deiner eigenen Arbeitszahl berechnet.",
+    costs_h4: "Kosten", power: "Aktuelle Leistung (optional)", power_h: "Elektrische Leistung der Wärmepumpe jetzt (W oder kW), für „Jetzt: kW und €/h“.",
+    price_source: "Strompreis", price_source_h: "Nur der Arbeitspreis je kWh, ohne Grundpreis.", ep_entity: "Im Energie-Dashboard: {e}.", ep_number: "Im Energie-Dashboard: {n} je kWh.", ep_none: "Im Energie-Dashboard ist kein Preis hinterlegt.",
+    price_sources: { energy: "Wie im Energie-Dashboard", entity: "Eigene Entität", fixed: "Fester Wert", none: "Keine Kosten anzeigen" },
+    price_entity: "Preis-Entität", price_entity_h: "Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. Tibber, Octopus oder ein eigener Sensor.",
+    price_fixed: "Fester Preis", price_fixed_h: "In € je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Eine Änderung gilt ab jetzt – bereits berechnete Stunden behalten ihren Preis.",
+    fixed_costs: "Feste Kosten pro Monat (optional)", fixed_costs_h: "Grundpreis oder Zählergebühr, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt, nie im kWh-Preis.",
+    pv_share: "Strom aus PV und Akku kostenlos rechnen", pv_share_h: "Nutzt Netzbezug, PV und Akku aus dem Energie-Dashboard: Nur der Anteil aus dem Netz kostet Geld.",
     s_rooms: "5 · Räume",
     s_rooms_i: "Nur beheizte Räume eintragen. Nimm kalibrierte Fühler, wenn du welche hast. Lass Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen weg. Räume mit Fremdwärme (z. B. Kaminofen) markieren: Sie werden angezeigt, aber nie allein als Maßstab genommen.",
     room: "Raum", target: "Wunsch °C", weight: "Gewicht", extra: "Fremdwärme",
@@ -129,6 +136,13 @@ const T = {
     fuel_factor: "kWh per unit (optional)", fuel_factor_h: "Empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg. The exact gas value is on your gas bill.",
     fuel_efficiency: "Seasonal efficiency (optional)", fuel_efficiency_h: "Empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
     source_temp: "Brine temperature (optional)", source_temp_h: "Ground source heat pumps only: brine entering the heat pump. Used for the cost per degree from your own COP.",
+    costs_h4: "Costs", power: "Current power (optional)", power_h: "Electrical power of the heat pump right now (W or kW), for “Now: kW and €/h”.",
+    price_source: "Electricity price", price_source_h: "Energy price per kWh only, without standing charge.", ep_entity: "In the Energy dashboard: {e}.", ep_number: "In the Energy dashboard: {n} per kWh.", ep_none: "No price is set in the Energy dashboard.",
+    price_sources: { energy: "As in the Energy dashboard", entity: "Own entity", fixed: "Fixed value", none: "Do not show costs" },
+    price_entity: "Price entity", price_entity_h: "Price per kWh (boilers: per m³, litre or kg), e.g. Tibber, Octopus or your own sensor.",
+    price_fixed: "Fixed price", price_fixed_h: "Per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from now on – hours already booked keep their price.",
+    fixed_costs: "Fixed costs per month (optional)", fixed_costs_h: "Standing charge or meter fee if the heating has its own meter. Shown separately, never in the kWh price.",
+    pv_share: "Count PV and battery energy as free", pv_share_h: "Uses grid import, PV and battery from the Energy dashboard: only the grid share costs money.",
     s_rooms: "5 · Rooms", s_rooms_i: "Only heated rooms. Prefer calibrated sensors. Leave out sensors near heat sources and device temperatures. Mark rooms with extra heat (e.g. wood stove): shown, but never the only reference.",
     room: "Room", target: "Target °C", weight: "Weight", extra: "Extra heat", weight_h: "Weight: 0 = only shown, 1 = normal, 2–3 = more important.",
     s_analysis: "6 · Analysis", s_analysis_i: "Fine tuning. The defaults suit most houses.",
@@ -164,6 +178,7 @@ const T = {
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clone = (o) => JSON.parse(JSON.stringify(o));
+const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
 
 export const SETTINGS_CSS = `
 .sx p.intro{max-width:80ch}
@@ -187,6 +202,7 @@ export const SETTINGS_CSS = `
 .sx .chip{display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:6px 10px}
 .sx .addrow{display:flex;gap:8px;margin-top:6px}.sx .addrow input{flex:1}
 .sx .small{font-size:13px;min-height:36px;padding:0 12px;margin:0}
+.sx h4.sub{margin:18px 0 4px;font-size:15px}
 .sx .warn{border-left:4px solid var(--warm);background:color-mix(in srgb,var(--warm) 8%,transparent);padding:10px 12px;border-radius:8px;font-size:14px;margin:8px 0}
 .sx .rules{font-size:13px;color:var(--mute);margin:8px 0}
 .sx .stat{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14px}
@@ -222,8 +238,10 @@ export class HcaSettings {
 
   picker(key, kind, value, opt = true) {
     const t = this.t, e = value ? this.ent(value) : null;
+    // live values (switches, prices, power) need no long-term statistics
+    const live = ["flag", "number", "price", "power"].includes(kind);
     const cur = !value ? "" : !e ? `<div class="cur bad">${esc(t.notFound)}</div>` :
-      `<div class="cur ${kind !== "flag" && kind !== "number" && !e.statistics ? "bad" : ""}">${esc(t.current)}: ${esc(e.name)} · ${esc(e.state)} ${esc(e.unit || "")}${kind === "flag" || kind === "number" ? "" : " · " + esc(e.statistics ? t.stats : t.noStats)}</div>`;
+      `<div class="cur ${!live && !e.statistics ? "bad" : ""}">${esc(t.current)}: ${esc(e.name)} · ${esc(e.state)} ${esc(e.unit || "")}${live ? "" : " · " + esc(e.statistics ? t.stats : t.noStats)}</div>`;
     return `<input type="text" list="dl_${kind}" data-k="${esc(key)}" value="${esc(value || "")}" placeholder="${esc(opt ? t.none : t.pick)}" autocomplete="off">${cur}`;
   }
   field(key, label, help, control) {
@@ -281,6 +299,13 @@ export class HcaSettings {
         ${this.field("fuel_factor", t.fuel_factor, t.fuel_factor_h, this.num("fuel_factor", d.fuel_factor, 0.1, 20, 0.01))}
         ${this.field("fuel_efficiency", t.fuel_efficiency, t.fuel_efficiency_h, this.num("fuel_efficiency", d.fuel_efficiency, 0.5, 1.1, 0.01))}
         ${this.field("source_temp", t.source_temp, t.source_temp_h, this.picker("source_temp", "temperature", d.source_temp))}
+        <h4 class="sub">${esc(t.costs_h4)}</h4>
+        ${this.field("power", t.power, t.power_h, this.picker("power", "power", d.power))}
+        ${this.field("price_source", t.price_source, `${t.price_source_h} ${c.energy_price?.entity ? fill(t.ep_entity, { e: c.energy_price.entity }) : c.energy_price?.number != null ? fill(t.ep_number, { n: c.energy_price.number }) : t.ep_none}`, `<select data-k="price_source" data-rerender="1">${(c.price_sources || ["energy", "entity", "fixed", "none"]).map((x) => `<option value="${x}" ${(d.price_source || "energy") === x ? "selected" : ""}>${esc(t.price_sources[x] || x)}</option>`).join("")}</select>`)}
+        ${(d.price_source || "energy") === "entity" ? this.field("price_entity", t.price_entity, t.price_entity_h, this.picker("price_entity", "price", d.price_entity, false)) : ""}
+        ${(d.price_source || "energy") === "fixed" ? this.field("price_fixed", t.price_fixed, t.price_fixed_h, this.num("price_fixed", d.price_fixed, 0, 50, 0.0001)) : ""}
+        ${this.field("fixed_costs", t.fixed_costs, t.fixed_costs_h, this.num("fixed_costs", d.fixed_costs, 0, 1000, 0.01))}
+        ${this.field("pv_share", t.pv_share, t.pv_share_h, `<input type="checkbox" data-k="pv_share" data-bool="1" ${d.pv_share !== false ? "checked" : ""}>`)}
       </section>
       <section><h3>${esc(t.s_rooms)}</h3><p class="si">${esc(t.s_rooms_i)}</p>
         <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span class="btn ghost small">${esc(t.remove)}</span></div>${rooms}</div>

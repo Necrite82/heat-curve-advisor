@@ -544,3 +544,84 @@ async def test_condensing_boiler_setup(hass: HomeAssistant, hass_ws_client) -> N
     assert entry.options["fuel"] == "sensor.gas_meter"
     assert entry.options["fuel_efficiency"] == 0.93
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_costs_are_booked_per_hour_and_keep_old_prices(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Fixed price: hours are booked with the price of their time; settings keep the fields."""
+    from datetime import timedelta
+
+    from homeassistant.util import dt as dt_util
+
+    from custom_components.heat_curve_advisor.analysis.data import HourRecord
+
+    _states(hass)
+    options = {**CONFIG, "price_source": "fixed", "price_fixed": 0.30, "fixed_costs": 12.0}
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    coordinator = entry.runtime_data
+    tracker = coordinator.costs
+
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(hours=3)
+    # start the booking three hours ago (independent of the time of day)
+    tracker.hours = {}
+    tracker.costs_from = start.isoformat()
+    tracker.price_log = [[start.isoformat(), 0.30]]
+
+    def hours_until(stop):
+        out = []
+        h = start
+        while h < stop:
+            local = dt_util.as_local(h)
+            out.append(
+                HourRecord(
+                    start=h, local_hour=local.hour, local_date=local.date(), elec_heating=1.0
+                )
+            )
+            h += timedelta(hours=1)
+        return out
+
+    conf = {**coordinator.conf, "pv_share": False}
+    await tracker.async_update(hours_until(end), conf, end, 1.0)
+    booked = dict(tracker.hours)
+    assert booked and all(v[1] == 0.30 for v in booked.values())
+
+    # price change: only new hours get the new price
+    later = end + timedelta(hours=2)
+    conf2 = {**conf, "price_fixed": 0.20}
+    tracker._log_fixed(0.20, end)  # the change happens at `end`
+    await tracker.async_update(hours_until(later), conf2, later, 1.0)
+    for key in booked:
+        assert tracker.hours[key][1] == 0.30
+    new = [v for k, v in tracker.hours.items() if k not in booked]
+    assert new and all(v[1] == 0.20 for v in new)
+
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "heat_curve_advisor/data"})
+    costs = (await client.receive_json())["result"]["entries"][0]["costs"]
+    assert costs["configured"] is True
+    assert costs["fixed_month"] == 12.0
+
+    await client.send_json(
+        {"id": 2, "type": "heat_curve_advisor/config", "entry_id": entry.entry_id}
+    )
+    result = (await client.receive_json())["result"]
+    assert "energy" in result["price_sources"]
+    await client.send_json(
+        {
+            "id": 3,
+            "type": "heat_curve_advisor/update",
+            "entry_id": entry.entry_id,
+            "config": result["config"],
+        }
+    )
+    assert (await client.receive_json())["result"]["saved"] is True
+    await hass.async_block_till_done()
+    assert entry.options["price_source"] == "fixed"
+    assert entry.options["price_fixed"] == 0.30
+    assert entry.options["fixed_costs"] == 12.0
+    assert await hass.config_entries.async_unload(entry.entry_id)

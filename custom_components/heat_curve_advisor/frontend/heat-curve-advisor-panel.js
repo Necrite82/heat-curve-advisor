@@ -61,7 +61,13 @@ const TXT = {
     now: "Außen {t} °C · Vorlauf-Soll {v} °C",
     set: "eingestellt", measured: "gemessen", before: "vor der Änderung", whatIf: "Was wäre wenn", maxFlow: "max. Vorlauf",
     whatIfIdle: "Ziehe an den Reglern: Die gestrichelte Linie zeigt, was eine Änderung bewirken würde – an der Heizung ändert sich dadurch nichts.",
-    whatIfText: "Was wäre wenn: Vorlauf bei −10 °C {c} K, bei +5 °C {w} K, Stromkosten ≈ {p} %. Nur eine Vorschau.",
+    whatIfText: "Was wäre wenn: Vorlauf bei −10 °C {c} K, bei +5 °C {w} K, Stromkosten ≈ {p} %{eur}. Nur eine Vorschau.",
+    whatIfEur: " (≈ {d} €/Tag, ≈ {m} €/Monat bei Wetter wie in den letzten 7 Tagen)",
+    perMonth: "≈ {m} €/Monat",
+    kosten: "Strom & Kosten", now2: "Jetzt", today: "Heute", costToday: "Kosten heute", avgPrice: "Ø Preis 7 Tage",
+    nowSub: "{p} €/h", gridShare: "Netzanteil zuletzt {g} % · Rest PV/Akku", heatDhw: "Heizen {h} · Warmwasser {w}", until: "bis {t} Uhr",
+    fixedPerDay: "+ {f} € feste Kosten/Tag", perKwh: "je kWh nach PV/Akku-Anteil", noPrice: "Für Kosten in den Einstellungen einen Strompreis wählen.",
+    costsFrom: "Kosten werden seit {d} stündlich festgeschrieben – ein späterer Preiswechsel ändert sie nicht.",
     reset: "Zurücksetzen",
     noModel: "Für die Regler die Heizkurven-Art in den Einstellungen der Integration wählen.",
     cold: "kalt", mild: "mild",
@@ -138,7 +144,13 @@ const TXT = {
     now: "Outdoor {t} °C · flow target {v} °C",
     set: "set", measured: "measured", before: "before the change", whatIf: "What if", maxFlow: "max. flow",
     whatIfIdle: "Move the sliders: the dashed line shows what a change would do – your heating is not changed.",
-    whatIfText: "What if: flow at −10 °C {c} K, at +5 °C {w} K, electricity ≈ {p} %. Preview only.",
+    whatIfText: "What if: flow at −10 °C {c} K, at +5 °C {w} K, electricity ≈ {p} %{eur}. Preview only.",
+    whatIfEur: " (≈ {d} €/day, ≈ {m} €/month with weather like the last 7 days)",
+    perMonth: "≈ {m} €/month",
+    kosten: "Energy & costs", now2: "Now", today: "Today", costToday: "Costs today", avgPrice: "Avg. price 7 days",
+    nowSub: "{p} €/h", gridShare: "Grid share lately {g} % · rest PV/battery", heatDhw: "Heating {h} · hot water {w}", until: "until {t}",
+    fixedPerDay: "+ {f} € fixed costs/day", perKwh: "per kWh after PV/battery share", noPrice: "Choose an electricity price in the settings to see costs.",
+    costsFrom: "Costs are booked hourly since {d} – a later price change does not alter them.",
     reset: "Reset",
     noModel: "Choose the heating curve type in the integration's settings to use the sliders.",
     cold: "cold", mild: "mild",
@@ -219,7 +231,7 @@ h3{font-size:19px;margin:26px 0 12px;font-weight:700}
 .set s{color:var(--mute);font-weight:400;margin-right:6px}
 .effects{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .pill{border-radius:12px;padding:8px 12px;background:var(--bg);border:1px solid var(--line);font-size:13px}
-.pill b{display:block;font-size:18px}
+.pill b{display:block;font-size:18px}.pill span{display:block;font-size:12px;color:var(--mute)}
 details{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
 ul{margin:6px 0;padding-left:20px}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--warm);color:#fff;font-family:inherit;font-weight:600;font-size:14px;cursor:pointer;margin:12px 8px 0 0}
@@ -378,13 +390,21 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t[r.kind] || t.rec)}</h2>
       <p>${esc(r.reasons?.includes("too_warm") ? t.tooWarm : t.tooCold)}</p>
       ${rows ? `<div class="set">${rows}</div>` : ""}
-      <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b></div></div>
+      <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b>${this._eurPerDay(e, r.cost_pct) != null ? `<span>${esc(fill(t.perMonth, { m: this._eur(this._eurPerDay(e, r.cost_pct) * 30) }))}</span>` : ""}</div></div>
       <p class="mute">${esc(this._costNote(e))}</p>
       <details><summary>${esc(t.why)}</summary><ul>${(r.reasons || []).map((x) => t.reasons[x]).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
       <button class="btn" id="done">${esc(t.done)}</button>${rows ? `<button class="btn ghost" id="show">${esc(t.show)}</button>` : ""}
       ${this._msg ? `<div class="toast">${esc(this._msg)}</div>` : ""}`;
   }
 
+  // € per day for a change of `pct` percent of the heating energy (null without data)
+  _eurPerDay(e, pct) {
+    const c = e.costs || {};
+    const price = c.eur_per_kwh_7d ?? (c.price_now != null ? c.price_now * (c.share_last_hour ?? 1) : null);
+    if (price == null || !c.heating_per_day) return null;
+    return c.heating_per_day * price * pct / 100;
+  }
+  _eur(v) { return (v > 0 ? "+" : "") + this.num(v, 2); }
   _costK(e) { const f = e.efficiency; return f?.cost_per_k ? f.cost_per_k * 100 : (f?.rule_cost_per_k ?? 0.025) * 100; }
   _costNote(e) { return fill(e.efficiency?.cost_per_k ? this.t.costOwn : this.t.costRule, { p: this.num(this._costK(e), 1) }); }
 
@@ -448,6 +468,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
         ${e.curve.model ? `<div class="ctl">${sliders}</div><div class="mute" id="whatT"></div><button class="btn ghost" id="reset">${esc(t.reset)}</button>` : `<p class="mute">${esc(t.noModel)}</p>`}
       </section></div>
       <h3>${esc(t.rooms)}</h3><div class="rooms" id="rooms"></div><p class="mute legend-r"><i style="background:linear-gradient(90deg,#cfe6fb,var(--cool))"></i>${esc(t.legCool)} <i style="background:var(--comfort)"></i>${esc(t.legComfort)} <i style="background:linear-gradient(90deg,#fde3b4,var(--hot))"></i>${esc(t.legWarm)}</p>
+      <h3>${esc(t.kosten)}</h3><div class="figs" id="costs"></div><p class="mute" id="costsNote"></p>
       ${figs.length ? `<h3>${esc(t.house)}</h3><div class="figs">${figs.map(([v, l]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
       ${this._eff(e)}`;
   }
@@ -489,21 +510,46 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       const p0 = e.curve.params, p1 = this._what;
       const dc = fn(-10, p1) - fn(-10, p0), dw = fn(5, p1) - fn(5, p0), avg = (dc + dw) / 2;
       const s = (v) => (v > 0 ? "+" : "") + this.num(v, 1);
-      w.textContent = Math.abs(dc) < 0.05 && Math.abs(dw) < 0.05 ? t.whatIfIdle : fill(t.whatIfText, { c: s(dc), w: s(dw), p: s(avg * this._costK(e)) });
+      w.textContent = Math.abs(dc) < 0.05 && Math.abs(dw) < 0.05 ? t.whatIfIdle : fill(t.whatIfText, { c: s(dc), w: s(dw), p: s(avg * this._costK(e)), eur: (() => { const d = this._eurPerDay(e, avg * this._costK(e)); return d == null ? "" : fill(t.whatIfEur, { d: this._eur(d), m: this._eur(d * 30) }); })() });
     }
     this._draw(e);
+  }
+
+  _renderCosts(e) {
+    const r = this.shadowRoot, box = r.getElementById("costs"), note = r.getElementById("costsNote");
+    if (!box) return;
+    const t = this.t, c = e.costs || {};
+    const st = c.power_entity && this._hass.states[c.power_entity];
+    let kw = st ? parseFloat(st.state) : NaN;
+    if (Number.isFinite(kw) && (st.attributes.unit_of_measurement || "W") === "W") kw /= 1000;
+    const price = c.price_entity ? this.state(c.price_entity) ?? c.price_now : c.price_now;
+    const share = c.share_last_hour ?? 1;
+    const unit = c.unit || "";
+    const tiles = [];
+    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null ? fill(t.nowSub, { p: this.num(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) : "") : ""]);
+    const h = c.today_heating, w = c.today_dhw;
+    if (h != null || w != null) tiles.push([`${this.num((h || 0) + (w || 0), 1)} ${unit}`, t.today, fill(t.heatDhw, { h: this.num(h ?? 0, 1), w: this.num(w ?? 0, 1) })]);
+    if (c.configured) {
+      const until = c.today_until ? new Date(c.today_until).toLocaleTimeString(this._hass.language, { hour: "2-digit", minute: "2-digit" }) : null;
+      const fixed = c.fixed_month ? fill(t.fixedPerDay, { f: this.num(c.fixed_month / 30.4, 2) }) : "";
+      tiles.push([`${this.num(c.today_cost ?? 0, 2)} €`, t.costToday, [until ? fill(t.until, { t: until }) : "", fixed].filter(Boolean).join(" · ")]);
+      if (c.eur_per_kwh_7d != null) tiles.push([`${this.num(c.eur_per_kwh_7d * 100, 1)} ct`, t.avgPrice, t.perKwh]);
+    }
+    box.innerHTML = tiles.map(([v, l, sub]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span>${sub ? `<span class="mute">${esc(sub)}</span>` : ""}</div>`).join("");
+    if (note) note.textContent = !c.configured ? t.noPrice : c.costs_from ? fill(t.costsFrom, { d: new Date(c.costs_from).toLocaleDateString(this._hass.language) }) : "";
   }
 
   _renderLive() {
     const e = this.e, r = this.shadowRoot;
     if (!e || !r.getElementById("rooms")) return;
     // hass changes many times a second: redraw only if one of our values moved
-    const ids = [e.entities.outdoor, e.entities.flow_target, ...e.rooms.map((x) => x.entity_id)];
+    const ids = [e.entities.outdoor, e.entities.flow_target, e.costs?.power_entity, e.costs?.price_entity, ...e.rooms.map((x) => x.entity_id)];
     const sig = ids.map((id) => this._hass.states[id]?.state).join("|");
     if (sig === this._sig && r.getElementById("rooms").childElementCount) return;
     this._sig = sig;
     const t = this.t;
     const out = this.state(e.entities.outdoor), flow = this.state(e.entities.flow_target);
+    this._renderCosts(e);
     const nowT = r.getElementById("nowT");
     if (nowT) nowT.textContent = out != null ? fill(t.now, { t: this.num(out), v: this.num(flow, 0) }) : "";
     // Yellow comfort band of ±0.5 K around the target; only clear deviations

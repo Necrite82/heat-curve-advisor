@@ -290,6 +290,8 @@ async def async_setup_entry(
         if desc.sources is None or source in desc.sources
     ]
     entities.append(BaselineSensor(coordinator))
+    entities.append(CostTodaySensor(coordinator))
+    entities.append(EnergyTodaySensor(coordinator))
     if coordinator.virtual is not None:
         entities.append(VirtualRoomSensor(coordinator))
     async_add_entities(entities)
@@ -377,4 +379,60 @@ class BaselineSensor(HeatCurveEntity, SensorEntity):
         return {
             "curve_params": base.get("curve_params", {}),
             "settings": {eid: item["state"] for eid, item in base.get("entities", {}).items()},
+        }
+
+
+class CostTodaySensor(HeatCurveEntity, SensorEntity):
+    """Costs of the heat source today (finished hours, price of each hour)."""
+
+    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_suggested_display_precision = 2
+
+    def __init__(self, coordinator: HeatCurveCoordinator) -> None:
+        super().__init__(coordinator, "cost_today")
+        self._attr_native_unit_of_measurement = coordinator.hass.config.currency
+
+    @property
+    def native_value(self) -> float | None:
+        info = self.coordinator.costs.summary(self.coordinator.conf)
+        return info["today_cost"] if info["configured"] else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        info = self.coordinator.costs.summary(self.coordinator.conf)
+        return {
+            "until": info["today_until"],
+            "price_now": info["price_now"],
+            "price_source": info["source"],
+            "grid_share_last_hour": _r(info["share_last_hour"]),
+            "fixed_costs_per_month": info["fixed_month"],
+            "costs_from": info["costs_from"],
+            "statistic_id": info["statistic_id"],
+        }
+
+
+class EnergyTodaySensor(HeatCurveEntity, SensorEntity):
+    """Energy of the heat source today (finished hours): heating + hot water."""
+
+    _attr_suggested_display_precision = 1
+
+    def __init__(self, coordinator: HeatCurveCoordinator) -> None:
+        super().__init__(coordinator, "energy_today")
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        source = self.coordinator.conf.get(CONF_HEAT_SOURCE, "air_hp")
+        return None if source in FUEL_SOURCES else "kWh"
+
+    @property
+    def native_value(self) -> float | None:
+        parts = [v for v in self.coordinator.today_energy.values() if v is not None]
+        return round(sum(parts), 2) if parts else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "heating": self.coordinator.today_energy.get("heating"),
+            "hot_water": self.coordinator.today_energy.get("dhw"),
+            "heating_per_day_7d": self.coordinator.heating_per_day,
         }

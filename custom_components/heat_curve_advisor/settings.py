@@ -30,6 +30,7 @@ from .const import (
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
+    CONF_FIXED_COSTS,
     CONF_FLAG_ENTITIES,
     CONF_FLOW_ACTUAL,
     CONF_FLOW_TARGET,
@@ -46,6 +47,11 @@ from .const import (
     CONF_NIGHT_START,
     CONF_OUTDOOR,
     CONF_OUTDOOR_DAMPED,
+    CONF_POWER,
+    CONF_PRICE_ENTITY,
+    CONF_PRICE_FIXED,
+    CONF_PRICE_SOURCE,
+    CONF_PV_SHARE,
     CONF_RETURN,
     CONF_ROOM_EXTRA_HEAT,
     CONF_ROOM_TARGET,
@@ -62,7 +68,9 @@ from .const import (
     CURVE_MODELS,
     DOMAIN,
     EMITTERS,
+    PRICE_SOURCES,
 )
+from .costs import energy_dashboard_prices
 
 SENSOR_TEMP = (CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN)
 SENSOR_ENERGY = (CONF_HEAT_HEATING, CONF_ELEC_HEATING, CONF_HEAT_DHW, CONF_ELEC_DHW)
@@ -78,6 +86,8 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
         "number": [],
         "sun": [],
         "fuel": [],
+        "power": [],
+        "price": [],
     }
     for state in hass.states.async_all():
         domain = state.domain
@@ -104,6 +114,20 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
             or attrs.get("unit_of_measurement") in ("W", "kW", "W/m²")
         ):
             out["sun"].append(item)
+            if attrs.get("device_class") == "power" or attrs.get("unit_of_measurement") in (
+                "W",
+                "kW",
+            ):
+                out["power"].append(item)
+        elif domain in ("sensor", "input_number", "number") and (
+            attrs.get("device_class") == "monetary"
+            or (
+                "/" in str(attrs.get("unit_of_measurement") or "")
+                and str(attrs.get("unit_of_measurement")).split("/")[-1]
+                in ("kWh", "m³", "L", "l", "kg")
+            )
+        ):
+            out["price"].append(item)
         elif domain == "sensor" and (
             attrs.get("device_class") in ("gas", "volume", "weight")
             or attrs.get("unit_of_measurement") in ("m³", "L", "kg")
@@ -245,6 +269,30 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
         v = number(key, conf.get(key), low, high)
         if v is not None:
             out[key] = v
+    power = entity(CONF_POWER, conf.get(CONF_POWER), ("sensor",))
+    if power:
+        out[CONF_POWER] = power
+    price_source = conf.get(CONF_PRICE_SOURCE, "energy")
+    if price_source not in PRICE_SOURCES:
+        errors[CONF_PRICE_SOURCE] = "invalid"
+        price_source = "energy"
+    out[CONF_PRICE_SOURCE] = price_source
+    price_entity = entity(
+        CONF_PRICE_ENTITY, conf.get(CONF_PRICE_ENTITY), ("sensor", "input_number", "number")
+    )
+    if price_entity:
+        out[CONF_PRICE_ENTITY] = price_entity
+    elif price_source == "entity" and CONF_PRICE_ENTITY not in errors:
+        errors[CONF_PRICE_ENTITY] = "required"
+    price_fixed = number(CONF_PRICE_FIXED, conf.get(CONF_PRICE_FIXED), 0, 50)
+    if price_fixed is not None:
+        out[CONF_PRICE_FIXED] = price_fixed
+    elif price_source == "fixed":
+        errors[CONF_PRICE_FIXED] = "required"
+    fixed_costs = number(CONF_FIXED_COSTS, conf.get(CONF_FIXED_COSTS), 0, 1000)
+    if fixed_costs is not None:
+        out[CONF_FIXED_COSTS] = fixed_costs
+    out[CONF_PV_SHARE] = bool(conf.get(CONF_PV_SHARE, True))
     src_temp = entity(CONF_SOURCE_TEMP, conf.get(CONF_SOURCE_TEMP), ("sensor",))
     if src_temp:
         out[CONF_SOURCE_TEMP] = src_temp
@@ -306,8 +354,8 @@ def _entry(hass: HomeAssistant, entry_id: str):
     {vol.Required("type"): f"{DOMAIN}/config", vol.Required("entry_id"): str}
 )
 @websocket_api.require_admin
-@callback
-def ws_config(
+@websocket_api.async_response
+async def ws_config(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Current configuration plus everything the settings page needs."""
@@ -325,6 +373,13 @@ def ws_config(
             "curve_models": CURVE_MODELS,
             "curve_info": _curve_info(),
             "baseline_ts": (entry.runtime_data.baseline or {}).get("ts"),
+            "price_sources": PRICE_SOURCES,
+            "energy_price": {
+                k: v
+                for k, v in (await energy_dashboard_prices(hass)).items()
+                if k in ("entity", "number")
+            },
+            "currency": hass.config.currency,
         },
     )
 

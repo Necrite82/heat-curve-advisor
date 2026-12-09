@@ -11,6 +11,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -87,6 +88,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
         manager.async_start()
 
     entry.runtime_data = coordinator
+    # Costs are booked per finished hour: refresh shortly after each full hour.
+
+    async def _hourly(_now: Any) -> None:
+        await coordinator.async_request_refresh()
+
+    entry.async_on_unload(async_track_time_change(hass, _hourly, minute=5, second=0))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await async_setup_panel(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -158,6 +165,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Export failed: keep the internal copy (it is also in every HA backup).
         return
     await store.async_remove()
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.costs").async_remove()
 
 
 def _removal_message(

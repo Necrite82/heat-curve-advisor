@@ -1,0 +1,51 @@
+"""Costs: price per hour, grid share, fixed price log."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from analysis.costs import cost_hours, grid_share, hourly_prices, price_at
+
+T0 = datetime(2026, 12, 9, 0, 0, tzinfo=UTC)
+H = timedelta(hours=1)
+
+
+def test_hourly_prices_time_weighted():
+    # 20.7 ct until 05:00, then 30.7 ct; a change at 05:30 within the hour
+    timeline = [(T0 - H, 0.207), (T0 + 5.5 * H, 0.307)]
+    prices = hourly_prices(timeline, T0, T0 + 7 * H)
+    assert prices[T0] == pytest.approx(0.207)
+    assert prices[T0 + 5 * H] == pytest.approx((0.207 + 0.307) / 2)
+    assert prices[T0 + 6 * H] == pytest.approx(0.307)
+
+
+def test_unknown_price_hours_are_skipped():
+    prices = hourly_prices([(T0, None), (T0 + 2 * H, 0.3)], T0, T0 + 3 * H)
+    assert T0 not in prices and T0 + H not in prices
+    assert prices[T0 + 2 * H] == pytest.approx(0.3)
+
+
+def test_grid_share_pv_and_battery_are_free():
+    assert grid_share(1.0) == pytest.approx(1.0)
+    # 1 kWh import, 2 kWh PV, 0.5 kWh export -> house 2.5 kWh, 40 % from the grid
+    assert grid_share(1.0, 2.0, 0.5) == pytest.approx(0.4)
+    assert grid_share(0.0, 3.0, 1.0) == pytest.approx(0.0)
+    assert grid_share(None, 3.0) is None
+
+
+def test_fixed_price_log_keeps_the_past():
+    log = [(T0, 0.30), (T0 + 10 * H, 0.25)]  # supplier change at 10:00
+    assert price_at(log, T0 + 9 * H) == pytest.approx(0.30)
+    assert price_at(log, T0 + 10 * H) == pytest.approx(0.25)
+    assert price_at(log, T0 - H) is None
+
+
+def test_cost_hours():
+    energy = {T0: 2.0, T0 + H: 1.0, T0 + 2 * H: 1.5}
+    prices = {T0: 0.2, T0 + H: 0.3}  # third hour without price
+    items = cost_hours(energy, prices, {T0: 0.5})
+    assert [i.start for i in items] == [T0, T0 + H]
+    assert items[0].cost == pytest.approx(2.0 * 0.2 * 0.5)
+    assert items[1].cost == pytest.approx(0.3)

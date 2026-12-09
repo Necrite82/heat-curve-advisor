@@ -33,6 +33,7 @@ from .const import (
     CONF_ELEC_DHW,
     CONF_ELEC_HEATING,
     CONF_EMITTER,
+    CONF_FIXED_COSTS,
     CONF_FLAG_ENTITIES,
     CONF_FLOW_ACTUAL,
     CONF_FLOW_TARGET,
@@ -49,6 +50,11 @@ from .const import (
     CONF_NIGHT_START,
     CONF_OUTDOOR,
     CONF_OUTDOOR_DAMPED,
+    CONF_POWER,
+    CONF_PRICE_ENTITY,
+    CONF_PRICE_FIXED,
+    CONF_PRICE_SOURCE,
+    CONF_PV_SHARE,
     CONF_RETURN,
     CONF_ROOM_EXTRA_HEAT,
     CONF_ROOM_TARGET,
@@ -68,6 +74,7 @@ from .const import (
     DEFAULT_ROOM_TARGET,
     DOMAIN,
     EMITTERS,
+    PRICE_SOURCES,
 )
 
 TEMP_SENSOR = selector.EntitySelector(
@@ -94,6 +101,12 @@ FUEL_METER = selector.EntitySelector(
     selector.EntitySelectorConfig(
         domain="sensor", device_class=["gas", "volume", "energy", "weight"]
     )
+)
+POWER_SENSOR = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain="sensor", device_class="power")
+)
+PRICE_ENTITY = selector.EntitySelector(
+    selector.EntitySelectorConfig(domain=["sensor", "input_number", "number"])
 )
 SUN_SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="sensor", device_class=["power", "irradiance", "energy"])
@@ -280,6 +293,16 @@ class _FlowBase:
                     0.5, 1.1, 0.01
                 ),
                 _opt(CONF_SOURCE_TEMP, self._value(CONF_SOURCE_TEMP)): TEMP_SENSOR,
+                _opt(CONF_POWER, self._value(CONF_POWER)): POWER_SENSOR,
+                vol.Required(
+                    CONF_PRICE_SOURCE, default=self._data.get(CONF_PRICE_SOURCE, "energy")
+                ): _select(PRICE_SOURCES, "price_source"),
+                _opt(CONF_PRICE_ENTITY, self._data.get(CONF_PRICE_ENTITY)): PRICE_ENTITY,
+                _opt(CONF_PRICE_FIXED, self._data.get(CONF_PRICE_FIXED)): _number(0, 50, 0.0001),
+                _opt(CONF_FIXED_COSTS, self._data.get(CONF_FIXED_COSTS)): _number(0, 1000, 0.01),
+                vol.Required(
+                    CONF_PV_SHARE, default=self._data.get(CONF_PV_SHARE, True)
+                ): selector.BooleanSelector(),
             }
         )
 
@@ -418,6 +441,12 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             CONF_FUEL_FACTOR,
             CONF_FUEL_EFFICIENCY,
             CONF_SOURCE_TEMP,
+            CONF_POWER,
+            CONF_PRICE_SOURCE,
+            CONF_PRICE_ENTITY,
+            CONF_PRICE_FIXED,
+            CONF_FIXED_COSTS,
+            CONF_PV_SHARE,
         ]
         if user_input is not None:
             self._clean(user_input, keys)
@@ -549,6 +578,12 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                     CONF_FUEL_FACTOR,
                     CONF_FUEL_EFFICIENCY,
                     CONF_SOURCE_TEMP,
+                    CONF_POWER,
+                    CONF_PRICE_SOURCE,
+                    CONF_PRICE_ENTITY,
+                    CONF_PRICE_FIXED,
+                    CONF_FIXED_COSTS,
+                    CONF_PV_SHARE,
                 ],
             )
             return await self.async_step_init()

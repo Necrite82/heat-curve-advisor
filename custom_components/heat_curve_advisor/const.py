@@ -50,6 +50,13 @@ CONF_FUEL: Final = "fuel"  # gas / oil / pellet meter (boilers)
 CONF_FUEL_FACTOR: Final = "fuel_factor"  # kWh per unit; empty = by unit
 CONF_FUEL_EFFICIENCY: Final = "fuel_efficiency"  # seasonal efficiency 0.5..1.1
 CONF_SOURCE_TEMP: Final = "source_temp"  # brine temperature (ground heat pumps)
+CONF_POWER: Final = "power"  # current electrical power of the heat source (W/kW)
+CONF_PRICE_SOURCE: Final = "price_source"  # energy | entity | fixed | none
+CONF_PRICE_ENTITY: Final = "price_entity"  # price per kWh (or per fuel unit)
+CONF_PRICE_FIXED: Final = "price_fixed"  # fixed price per kWh (or per fuel unit)
+CONF_FIXED_COSTS: Final = "fixed_costs"  # fixed costs per month (base fee, meter)
+CONF_PV_SHARE: Final = "pv_share"  # PV/battery energy counts as free (default on)
+PRICE_SOURCES: Final = ["energy", "entity", "fixed", "none"]
 
 # Window for counting compressor starts.
 CYCLING_DAYS: Final = 7

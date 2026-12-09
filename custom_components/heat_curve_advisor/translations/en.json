@@ -96,7 +96,13 @@
           "fuel": "Fuel meter: gas, oil or pellets (optional)",
           "fuel_factor": "kWh per unit (optional)",
           "fuel_efficiency": "Seasonal efficiency (optional)",
-          "source_temp": "Brine temperature (optional)"
+          "source_temp": "Brine temperature (optional)",
+          "power": "Current power (optional)",
+          "price_source": "Electricity price",
+          "price_entity": "Price entity (for \"Own entity\")",
+          "price_fixed": "Fixed price (for \"Fixed value\")",
+          "fixed_costs": "Fixed costs per month (optional)",
+          "pv_share": "Count PV and battery energy as free"
         },
         "data_description": {
           "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
@@ -109,7 +115,13 @@
           "fuel": "Boilers only: gas meter (m³ or kWh), oil (litres) or pellets (kg). Without a heat meter the heat is estimated from it (marked as estimated). A metered hot water heat meter is subtracted.",
           "fuel_factor": "Leave empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg; meters in kWh are used directly. The exact gas value is on your gas bill.",
           "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
-          "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP."
+          "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP.",
+          "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and €/h\".",
+          "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set for the grid under Settings → Dashboards → Energy. Energy price per kWh only, without standing charge.",
+          "price_entity": "Entity with the price per kWh (boilers: per m³, litre or kg), e.g. from Tibber, Octopus or your own sensor.",
+          "price_fixed": "Per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
+          "fixed_costs": "Standing charge, meter fee or grid fee flat rate if the heating has its own meter. Shown separately, never included in the kWh price.",
+          "pv_share": "Uses grid import, PV and battery from the Energy dashboard: only the grid share costs money."
         }
       },
       "rooms": {
@@ -243,7 +255,13 @@
           "fuel": "Fuel meter: gas, oil or pellets (optional)",
           "fuel_factor": "kWh per unit (optional)",
           "fuel_efficiency": "Seasonal efficiency (optional)",
-          "source_temp": "Brine temperature (optional)"
+          "source_temp": "Brine temperature (optional)",
+          "power": "Current power (optional)",
+          "price_source": "Electricity price",
+          "price_entity": "Price entity (for \"Own entity\")",
+          "price_fixed": "Fixed price (for \"Fixed value\")",
+          "fixed_costs": "Fixed costs per month (optional)",
+          "pv_share": "Count PV and battery energy as free"
         },
         "data_description": {
           "heat_heating": "Heat delivered for space heating (kWh, counter). Needed for heat loss and heat load.",
@@ -256,7 +274,13 @@
           "fuel": "Boilers only: gas meter (m³ or kWh), oil (litres) or pellets (kg). Without a heat meter the heat is estimated from it (marked as estimated). A metered hot water heat meter is subtracted.",
           "fuel_factor": "Leave empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg; meters in kWh are used directly. The exact gas value is on your gas bill.",
           "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
-          "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP."
+          "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP.",
+          "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and €/h\".",
+          "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set for the grid under Settings → Dashboards → Energy. Energy price per kWh only, without standing charge.",
+          "price_entity": "Entity with the price per kWh (boilers: per m³, litre or kg), e.g. from Tibber, Octopus or your own sensor.",
+          "price_fixed": "Per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
+          "fixed_costs": "Standing charge, meter fee or grid fee flat rate if the heating has its own meter. Shown separately, never included in the kWh price.",
+          "pv_share": "Uses grid import, PV and battery from the Energy dashboard: only the grid share costs money."
         }
       },
       "rooms": {
@@ -391,6 +415,14 @@
         "biomass": "Pellet or wood boiler",
         "district": "District heating"
       }
+    },
+    "price_source": {
+      "options": {
+        "energy": "As in the Energy dashboard",
+        "entity": "Own entity",
+        "fixed": "Fixed value",
+        "none": "Do not show costs"
+      }
     }
   },
   "entity": {
@@ -458,6 +490,12 @@
       },
       "return_below_limit": {
         "name": "Hours with low return temperature"
+      },
+      "cost_today": {
+        "name": "Heating costs today"
+      },
+      "energy_today": {
+        "name": "Energy today"
       }
     },
     "button": {

@@ -18,14 +18,16 @@ from homeassistant.loader import async_get_integration
 import voluptuous as vol
 
 from .analysis.curves import MODELS
-from .analysis.sources import profile
+from .analysis.sources import FUEL_SOURCES, profile
 from .const import (
     CONF_CURVE_MODEL,
     CONF_DATA_FROM,
     CONF_FLOW_TARGET,
+    CONF_HEAT_SOURCE,
     CONF_MAX_FLOW,
     CONF_OUTDOOR,
     CONF_OUTDOOR_DAMPED,
+    CONF_POWER,
     CONF_ROOM_EXTRA_HEAT,
     CONF_ROOM_TARGET,
     CONF_ROOM_WEIGHT,
@@ -222,6 +224,14 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "days": building.fit.n,
         },
         "efficiency": _efficiency(res),
+        "costs": {
+            **coordinator.costs.summary(conf),
+            "power_entity": conf.get(CONF_POWER),
+            "today_heating": coordinator.today_energy.get("heating"),
+            "today_dhw": coordinator.today_energy.get("dhw"),
+            "heating_per_day": coordinator.heating_per_day,
+            "unit": "kWh" if conf.get(CONF_HEAT_SOURCE, "air_hp") not in FUEL_SOURCES else None,
+        },
         "sun": {"configured": bool(conf.get("sun")), "days": res.sunny_days if res else 0},
     }
 

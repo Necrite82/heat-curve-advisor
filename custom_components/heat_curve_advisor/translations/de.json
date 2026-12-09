@@ -96,7 +96,13 @@
           "fuel": "Brennstoff-Zähler: Gas, Öl oder Pellets (optional)",
           "fuel_factor": "kWh je Einheit (optional)",
           "fuel_efficiency": "Nutzungsgrad (optional)",
-          "source_temp": "Soletemperatur (optional)"
+          "source_temp": "Soletemperatur (optional)",
+          "power": "Aktuelle Leistung (optional)",
+          "price_source": "Strompreis",
+          "price_entity": "Preis-Entität (bei „Eigene Entität“)",
+          "price_fixed": "Fester Preis (bei „Fester Wert“)",
+          "fixed_costs": "Feste Kosten pro Monat (optional)",
+          "pv_share": "Strom aus PV und Akku kostenlos rechnen"
         },
         "data_description": {
           "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
@@ -109,7 +115,13 @@
           "fuel": "Nur für Kessel: Gaszähler (m³ oder kWh), Öl (Liter) oder Pellets (kg). Ohne Wärmezähler wird daraus die Wärme geschätzt (als „geschätzt“ markiert). Ein gemessener Warmwasser-Wärmezähler wird abgezogen.",
           "fuel_factor": "Leer lassen = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg; Zähler in kWh werden direkt genommen. Den genauen Gas-Wert (Brennwert × Zustandszahl) findest du auf der Gasrechnung.",
           "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
-          "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet."
+          "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet.",
+          "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und €/h“.",
+          "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ nutzt den Preis, den du unter Einstellungen → Dashboards → Energie beim Stromnetz hinterlegt hast. Nur der Arbeitspreis je kWh, ohne Grundpreis.",
+          "price_entity": "Entität mit dem Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. von Tibber, Octopus oder ein eigener Sensor.",
+          "price_fixed": "In € je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
+          "fixed_costs": "Grundpreis, Zählergebühr oder Netzentgelt-Pauschale, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt und nie in den kWh-Preis eingerechnet.",
+          "pv_share": "Nutzt Netzbezug, PV und Akku aus dem Energie-Dashboard: Nur der Anteil aus dem Netz kostet Geld."
         }
       },
       "rooms": {
@@ -243,7 +255,13 @@
           "fuel": "Brennstoff-Zähler: Gas, Öl oder Pellets (optional)",
           "fuel_factor": "kWh je Einheit (optional)",
           "fuel_efficiency": "Nutzungsgrad (optional)",
-          "source_temp": "Soletemperatur (optional)"
+          "source_temp": "Soletemperatur (optional)",
+          "power": "Aktuelle Leistung (optional)",
+          "price_source": "Strompreis",
+          "price_entity": "Preis-Entität (bei „Eigene Entität“)",
+          "price_fixed": "Fester Preis (bei „Fester Wert“)",
+          "fixed_costs": "Feste Kosten pro Monat (optional)",
+          "pv_share": "Strom aus PV und Akku kostenlos rechnen"
         },
         "data_description": {
           "heat_heating": "Wärme fürs Heizen (kWh, Zähler). Nötig für Wärmeverlust und Heizlast.",
@@ -256,7 +274,13 @@
           "fuel": "Nur für Kessel: Gaszähler (m³ oder kWh), Öl (Liter) oder Pellets (kg). Ohne Wärmezähler wird daraus die Wärme geschätzt (als „geschätzt“ markiert). Ein gemessener Warmwasser-Wärmezähler wird abgezogen.",
           "fuel_factor": "Leer lassen = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg; Zähler in kWh werden direkt genommen. Den genauen Gas-Wert (Brennwert × Zustandszahl) findest du auf der Gasrechnung.",
           "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
-          "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet."
+          "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet.",
+          "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und €/h“.",
+          "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ nutzt den Preis, den du unter Einstellungen → Dashboards → Energie beim Stromnetz hinterlegt hast. Nur der Arbeitspreis je kWh, ohne Grundpreis.",
+          "price_entity": "Entität mit dem Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. von Tibber, Octopus oder ein eigener Sensor.",
+          "price_fixed": "In € je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
+          "fixed_costs": "Grundpreis, Zählergebühr oder Netzentgelt-Pauschale, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt und nie in den kWh-Preis eingerechnet.",
+          "pv_share": "Nutzt Netzbezug, PV und Akku aus dem Energie-Dashboard: Nur der Anteil aus dem Netz kostet Geld."
         }
       },
       "rooms": {
@@ -391,6 +415,14 @@
         "biomass": "Pellet- oder Holzkessel",
         "district": "Fernwärme"
       }
+    },
+    "price_source": {
+      "options": {
+        "energy": "Wie im Energie-Dashboard",
+        "entity": "Eigene Entität",
+        "fixed": "Fester Wert",
+        "none": "Keine Kosten anzeigen"
+      }
     }
   },
   "entity": {
@@ -458,6 +490,12 @@
       },
       "return_below_limit": {
         "name": "Stunden mit niedrigem Rücklauf"
+      },
+      "cost_today": {
+        "name": "Heizkosten heute"
+      },
+      "energy_today": {
+        "name": "Energie heute"
       }
     },
     "button": {
