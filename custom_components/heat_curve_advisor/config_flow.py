@@ -117,7 +117,7 @@ WRITE_TARGET = selector.EntitySelector(
 
 
 def _number(
-    minimum: float, maximum: float, step: float, unit: str | None = None
+    minimum: float, maximum: float, step: float | str, unit: str | None = None
 ) -> selector.NumberSelector:
     config = selector.NumberSelectorConfig(
         min=minimum,
@@ -298,7 +298,7 @@ class _FlowBase:
                     CONF_PRICE_SOURCE, default=self._data.get(CONF_PRICE_SOURCE, "energy")
                 ): _select(PRICE_SOURCES, "price_source"),
                 _opt(CONF_PRICE_ENTITY, self._data.get(CONF_PRICE_ENTITY)): PRICE_ENTITY,
-                _opt(CONF_PRICE_FIXED, self._data.get(CONF_PRICE_FIXED)): _number(0, 50, 0.0001),
+                _opt(CONF_PRICE_FIXED, self._data.get(CONF_PRICE_FIXED)): _number(0, 50, "any"),
                 _opt(CONF_FIXED_COSTS, self._data.get(CONF_FIXED_COSTS)): _number(0, 1000, 0.01),
                 vol.Required(
                     CONF_PV_SHARE, default=self._data.get(CONF_PV_SHARE, True)
