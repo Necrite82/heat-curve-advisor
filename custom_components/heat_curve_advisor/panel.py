@@ -206,6 +206,8 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "data_from": conf.get(CONF_DATA_FROM),
             "settle_start": res.settle_start.isoformat() if res and res.settle_start else None,
             "settle_until": res.settle_until.isoformat() if res and res.settle_until else None,
+            "blocker": res.blocker if res else None,
+            "night_range": list(res.night_range) if res and res.night_range else None,
         },
         "rooms": rooms,
         "building": None

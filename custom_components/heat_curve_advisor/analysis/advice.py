@@ -50,7 +50,8 @@ def build_advice(result: AnalysisResult, t_design: float = -10.0) -> list[Advice
     if rec.status not in ("insufficient_data",):
         for room in result.rooms:
             cfg = room.config
-            if cfg.extra_heat or cfg.weight <= 0 or room.quality == "poor":
+            # Frost judgements need a measured slope, not just a mean value.
+            if cfg.extra_heat or cfg.weight <= 0 or room.quality not in ("good", "fair"):
                 continue
             t = room.cold_point(t_design)
             err = room.error(t)

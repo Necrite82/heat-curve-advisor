@@ -10,6 +10,8 @@ from .regression import robust_linear_fit
 
 # Room behaviour is not extrapolated further than this beyond the data (K).
 MAX_EXTRAPOLATION = 5.0
+# Night hours a room needs to judge its mean deviation (about 4 nights).
+MIN_LEVEL_HOURS = 24
 # Nights after a sunny day count only this much: rooms still carry the
 # day's solar gains and look warmer than the heating makes them.
 SUN_WEIGHT = 0.3
@@ -57,7 +59,10 @@ class RoomResult:
         """Coldest outdoor temperature that may be judged from the data.
 
         Never more than MAX_EXTRAPOLATION K below the coldest measured night.
+        Without a slope only the measured range itself can be judged.
         """
+        if self.slope is None:
+            return round((self.x_min + self.x_max) / 2, 1)
         return max(t_out, self.x_min - MAX_EXTRAPOLATION)
 
 
@@ -127,6 +132,10 @@ def analyse_rooms(
             quality = "good"
         elif fit is not None:
             quality = "fair"
+        elif len(xs) >= MIN_LEVEL_HOURS:
+            # Enough nights, but all at similar outdoor temperatures: the
+            # mean deviation is known (parallel shift), the slope is not.
+            quality = "level"
         else:
             quality = "poor"
         results.append(

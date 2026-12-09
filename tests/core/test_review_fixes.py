@@ -147,3 +147,40 @@ def test_chart_points_are_thinned_and_progress_counted():
     res = run_analysis(hours, cfg, now=START + timedelta(days=40))
     assert 0 < len(res.points) <= 400
     assert res.progress_hours > 0
+
+
+# --- similar nights: parallel shift instead of "not enough data" -----------
+
+
+def _narrow_nights(days: int, too_cold: float = 0.0):
+    hours = make_hours(days=days)
+    for h in hours:
+        night = h.local_hour >= 23 or h.local_hour < 6
+        # nights 3.0–4.0 °C, days up to about 9 °C (enough for the curve)
+        base = 3.0 + (h.local_date.toordinal() % 3) * 0.5
+        h.t_out_damped = base if night else base + (h.local_hour % 6)
+        h.t_out = h.t_out_damped
+        if h.flow_target is not None and h.flow_target < 60:
+            h.flow_target = 48.5 - 0.9 * h.t_out_damped
+        for r in ("a", "b", "c"):
+            h.rooms[r] = 21.0 - too_cold
+    return hours
+
+
+def test_similar_nights_give_parallel_shift():
+    hours = _narrow_nights(days=10, too_cold=1.0)
+    cfg = AnalysisConfig(rooms=ROOMS, max_flow=65, model=BuderusCurve())
+    res = run_analysis(hours, cfg, now=START + timedelta(days=10))
+    assert {r.quality for r in res.rooms if not r.config.extra_heat} == {"level"}
+    assert res.recommendation.status == "change"
+    assert res.recommendation.kind == "parallel"
+    assert "outdoor_range_small" in res.recommendation.reasons
+    assert res.blocker is None
+
+
+def test_too_few_nights_names_the_blocker():
+    hours = _narrow_nights(days=3)
+    res = run_analysis(hours, AnalysisConfig(rooms=ROOMS, max_flow=65), START + timedelta(days=3))
+    assert res.recommendation.status == "insufficient_data"
+    assert res.blocker in ("rooms", "curve")
+    assert res.night_range is not None

@@ -26,6 +26,8 @@ const TXT = {
     learnSince: "seit {d}",
     hoursOf: "{h} von {n} Stunden",
     learnHint: "Nach einer Änderung wartet der Assistent, bis genug Stunden mit der neuen Einstellung vorliegen. Kalte Nächte helfen.",
+    waitTitle: "Stunden gesammelt – es fehlen noch passende Nächte",
+    blocked: { rooms: "Für die Räume braucht es mindestens 24 Nachtstunden (23–6 Uhr) je Raum ohne Warmwasser- und Abtauzeiten. Die bisherigen Nächte lagen bei {a} bis {b} °C. Die erste Empfehlung kommt, sobald genug Nächte da sind.", curve: "Die gemessene Heizkurve ist noch zu ungenau (zu wenige oder zu ähnliche Heizstunden). Die erste Empfehlung kommt nach weiteren Heizstunden." },
     sure: "Schon sicher: Dein Haus verliert {h} kW je Grad Unterschied, bei −10 °C brauchst du etwa {l} kW.",
     rec: "Empfehlung",
     ok: "Kurve passt",
@@ -49,7 +51,7 @@ const TXT = {
       step_limited: "Die Änderung ist auf einen sicheren Schritt begrenzt.",
       max_flow: "Achtung: Die neue Kurve erreicht bei −10 °C den max. Vorlauf.",
       extrapolated: "Für sehr kalte Tage hochgerechnet – nach Frostnächten genauer.",
-      outdoor_range_small: "Bisher nur milde Tage gemessen – deshalb nur parallel verschieben.",
+      outdoor_range_small: "Bisher nur Nächte mit ähnlicher Außentemperatur – deshalb nur parallel verschieben. Ob die Kurve steiler oder flacher muss, zeigt sich nach kälteren Nächten.",
       below_step: "Die nötige Änderung ist kleiner als ein Einstellschritt.",
     },
     done: "Erledigt – ich habe es eingestellt",
@@ -103,6 +105,8 @@ const TXT = {
     learnSince: "since {d}",
     hoursOf: "{h} of {n} hours",
     learnHint: "After a change the advisor waits until there are enough hours with the new setting. Cold nights help.",
+    waitTitle: "Hours collected – suitable nights still missing",
+    blocked: { rooms: "The rooms need at least 24 night hours (11 pm–6 am) each, without hot water and defrost times. So far the nights were at {a} to {b} °C. The first recommendation follows once there are enough nights.", curve: "The measured heating curve is not precise enough yet (too few or too similar heating hours). The first recommendation follows after more heating hours." },
     sure: "Already clear: your house loses {h} kW per degree of difference; at −10 °C you need about {l} kW.",
     rec: "Recommendation",
     ok: "The curve fits",
@@ -124,7 +128,7 @@ const TXT = {
       step_limited: "The change is limited to one safe step.",
       max_flow: "Note: at −10 °C the new curve reaches the maximum flow temperature.",
       extrapolated: "Estimated for very cold days – more precise after frosty nights.",
-      outdoor_range_small: "Only mild days measured so far – therefore a parallel shift only.",
+      outdoor_range_small: "So far only nights at similar outdoor temperatures – therefore a parallel shift only. Whether the curve needs to be steeper or flatter shows after colder nights.",
       below_step: "The change needed is smaller than one setting step.",
     },
     done: "Done – I changed it",
@@ -340,21 +344,25 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       const inSettle = settleH && now < s1;
       const collected = Math.min(p.hours, p.needed);
       const total = settleH + p.needed, done = doneSettleH + collected;
-      const pct = Math.round((done / total) * 100);
+      // Hours complete, but something else is still missing: say what.
+      const waiting = !inSettle && collected >= p.needed && p.blocker;
+      const pct = Math.min(waiting ? 99 : 100, Math.round((done / total) * 100));
       const pSettle = settleH ? Math.round((doneSettleH / settleH) * 100) : 100;
       const pCollect = Math.round((collected / p.needed) * 100);
       const etaMs = inSettle ? s1 + p.needed * H : now + (p.needed - collected) * H;
       const days = Math.round(settleH / 24) || 2;
       const seg = (cls, share, part) => `<div class="seg ${cls}" style="flex:${share}"><i style="width:${part}%"></i></div>`;
       const since = p.last_change || p.data_from;
-      const title = inSettle ? t.settleTitle : `${t.learnTitle} ${since ? fill(t.learnSince, { d: fmt(since) }) : ""}`;
+      const title = inSettle ? t.settleTitle : waiting ? t.waitTitle : `${t.learnTitle} ${since ? fill(t.learnSince, { d: fmt(since) }) : ""}`;
+      const nr = p.night_range || [];
+      const waitText = waiting ? fill(t.blocked[p.blocker] || "", { a: this.num(nr[0]), b: this.num(nr[1]) }) : "";
       return `<span class="tag wait">${esc(t.learning)}</span><h2>${esc(title)}</h2>
         <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span class="pct">${pct} %</span>
           <div class="track">${settleH ? seg("a", settleH, pSettle) : ""}${seg("b", p.needed, pCollect)}</div>
           ${settleH ? `<div class="phase"><span class="k"><i class="sw" style="background:var(--amber)"></i>${esc(fill(t.phaseSettle, { d: fmt(s1) }))}</span><b>${pSettle} %</b></div>` : ""}
           <div class="phase"><span class="k"><i class="sw" style="background:var(--cool)"></i>${esc(fill(t.phaseCollect, { h: collected, n: p.needed }))}</span><b>${pCollect} %</b></div>
         </div>
-        <p class="mute">${esc(fill(t.eta, { d: fmt(etaMs) }))}</p>
+        <p class="mute">${esc(waiting ? waitText : fill(t.eta, { d: fmt(etaMs) }))}</p>
         <details><summary>${esc(t.why)}</summary><p>${esc(settleH ? fill(t.settleHint, { n: days, h: p.needed }) : t.learnHint)}</p></details>
         ${b ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
     }

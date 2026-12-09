@@ -59,6 +59,10 @@ class AnalysisResult:
     settle_start: datetime | None = None
     settle_until: datetime | None = None
     efficiency: EfficiencyResult | None = None
+    # What still blocks a recommendation although hours are collected:
+    # "curve" (flow data), "rooms" (night hours per room) or None.
+    blocker: str | None = None
+    night_range: tuple[float, float] | None = None  # outdoor range of usable nights
     sunny_days: int = 0  # days recognised as sunny (sun sensor)
 
 
@@ -144,6 +148,19 @@ def run_analysis(
         collecting,
     )
     rec.cost_source = "own" if efficiency.cost_per_k else "rule"
+    blocker = None
+    if rec.status == "insufficient_data":
+        usable_rooms = [
+            r
+            for r in rooms
+            if not r.config.extra_heat and r.config.weight > 0 and r.quality != "poor"
+        ]
+        blocker = "rooms" if data_ok and not usable_rooms else "curve" if not data_ok else None
+    night_range = (
+        (round(min(r.x_min for r in rooms), 1), round(max(r.x_max for r in rooms), 1))
+        if rooms
+        else None
+    )
     window = [h for h in hours if window_start is None or h.start >= window_start]
     progress = sum(1 for h in window if not exclusion_reason(h))
     return AnalysisResult(
@@ -164,4 +181,6 @@ def run_analysis(
         settle_until=settle_until,
         efficiency=efficiency,
         sunny_days=len(sunny_days(used)),
+        blocker=blocker,
+        night_range=night_range,
     )
