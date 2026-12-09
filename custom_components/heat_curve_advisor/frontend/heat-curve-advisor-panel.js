@@ -65,7 +65,7 @@ const TXT = {
     whatIfEur: " (≈ {d} €/Tag, ≈ {m} €/Monat bei Wetter wie in den letzten 7 Tagen)",
     perMonth: "≈ {m} €/Monat",
     kosten: "Strom & Kosten", now2: "Jetzt", today: "Heute", costToday: "Kosten heute", avgPrice: "Ø Preis 7 Tage",
-    nowSub: "{p} €/h", gridShare: "Netzanteil zuletzt {g} % · Rest PV/Akku", heatDhw: "Heizen {h} · Warmwasser {w}", until: "bis {t} Uhr",
+    nowSub: "{p} €/h", gridShare: "Netzanteil zuletzt {g} %", gridRest: " · Rest PV/Akku", heatDhw: "Heizen {h} · Warmwasser {w}", until: "bis {t} Uhr",
     fixedPerDay: "+ {f} € feste Kosten/Tag", perKwh: "je kWh nach PV/Akku-Anteil", noPrice: "Für Kosten in den Einstellungen einen Strompreis wählen.",
     costsFrom: "Kosten werden seit {d} stündlich festgeschrieben – ein späterer Preiswechsel ändert sie nicht.",
     reset: "Zurücksetzen",
@@ -148,7 +148,7 @@ const TXT = {
     whatIfEur: " (≈ {d} €/day, ≈ {m} €/month with weather like the last 7 days)",
     perMonth: "≈ {m} €/month",
     kosten: "Energy & costs", now2: "Now", today: "Today", costToday: "Costs today", avgPrice: "Avg. price 7 days",
-    nowSub: "{p} €/h", gridShare: "Grid share lately {g} % · rest PV/battery", heatDhw: "Heating {h} · hot water {w}", until: "until {t}",
+    nowSub: "{p} €/h", gridShare: "Grid share lately {g} %", gridRest: " · rest PV/battery", heatDhw: "Heating {h} · hot water {w}", until: "until {t}",
     fixedPerDay: "+ {f} € fixed costs/day", perKwh: "per kWh after PV/battery share", noPrice: "Choose an electricity price in the settings to see costs.",
     costsFrom: "Costs are booked hourly since {d} – a later price change does not alter them.",
     reset: "Reset",
@@ -526,7 +526,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const share = c.share_last_hour ?? 1;
     const unit = c.unit || "";
     const tiles = [];
-    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null ? fill(t.nowSub, { p: this.num(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) : "") : ""]);
+    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null ? fill(t.nowSub, { p: this.num(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) + (share < 0.995 ? t.gridRest : "") : "") : ""]);
     const h = c.today_heating, w = c.today_dhw;
     if (h != null || w != null) tiles.push([`${this.num((h || 0) + (w || 0), 1)} ${unit}`, t.today, fill(t.heatDhw, { h: this.num(h ?? 0, 1), w: this.num(w ?? 0, 1) })]);
     if (c.configured) {
