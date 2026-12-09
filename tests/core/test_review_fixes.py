@@ -184,3 +184,20 @@ def test_too_few_nights_names_the_blocker():
     assert res.recommendation.status == "insufficient_data"
     assert res.blocker in ("rooms", "curve")
     assert res.night_range is not None
+
+
+def test_hot_water_nights_count_for_rooms_not_for_the_curve():
+    """Night hot water charging (e.g. cheap night tariff) must not starve the rooms."""
+    hours = make_hours(days=6)
+    for h in hours:
+        if h.local_hour >= 23 or h.local_hour < 6:
+            h.flags["dhw"] = 1.0  # hot water every night hour
+            h.flow_target = 60.0
+    rooms = analyse_rooms(hours, ROOMS)
+    assert all(r.n >= 24 for r in rooms)
+    from analysis.curve_fit import analyse_curve
+
+    curve = analyse_curve(hours, 65)
+    assert curve is not None
+    # the curve never sees the 60 °C hot water hours
+    assert curve.vl(0) < 55

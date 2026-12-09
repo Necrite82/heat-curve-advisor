@@ -55,6 +55,28 @@ def exclusion_reason(rec: HourRecord) -> str | None:
     return None
 
 
+# Flags that change the room temperature itself (a raised curve by an
+# automation); everything else (hot water, defrost, ...) only disturbs the
+# flow temperature for a short time.
+ROOM_FLAGS = ("temporary_override",)
+
+
+def room_exclusion_reason(rec: HourRecord) -> str | None:
+    """Return why an hour must not be used for the room analysis.
+
+    Rooms react slowly: an hour of hot water or defrost hardly changes the
+    room temperature, so only hours without outdoor temperature or with a
+    temporarily raised curve are left out.
+    """
+    if rec.outdoor is None:
+        return "no_outdoor"
+    for name in ROOM_FLAGS:
+        value = rec.flags.get(name)
+        if value is not None and value > FLAG_THRESHOLD:
+            return name
+    return None
+
+
 @dataclass
 class DayRecord:
     """Daily aggregate used for the building model."""

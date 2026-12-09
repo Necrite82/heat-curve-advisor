@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from .data import HourRecord, exclusion_reason
+from .data import HourRecord, room_exclusion_reason
 from .regression import robust_linear_fit
 
 # Room behaviour is not extrapolated further than this beyond the data (K).
@@ -115,7 +115,7 @@ def analyse_rooms(
         for rec in hours:
             if not is_night(rec.local_hour, night_start, night_end):
                 continue
-            if exclusion_reason(rec):
+            if room_exclusion_reason(rec):
                 continue
             value = rec.rooms.get(room.room_id)
             if value is None or value > max_valid:
