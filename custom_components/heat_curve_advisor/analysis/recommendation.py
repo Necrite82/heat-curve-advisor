@@ -12,6 +12,8 @@ from .rooms import MAX_EXTRAPOLATION, RoomResult
 TOLERANCE = 0.3
 # Rooms counting as "too cold" for the single-room check.
 SHORT_LIMIT = -0.5
+# Distribution check: rooms this far below / above their target (K).
+DIST_LIMIT = 0.5
 # Rough rule: 1 K higher flow temperature costs about this share of energy.
 DEFAULT_COST_PER_K = 0.025
 # Days to wait after a curve change before recommending again.
@@ -32,6 +34,10 @@ class Recommendation:
     params_new: dict[str, float] = field(default_factory=dict)
     cost_pct: float = 0.0
     room: str | None = None  # for room_level
+    # Rooms clearly too cool / too warm while others are the opposite:
+    # a matter of valves and thermostatic heads, not of the curve.
+    cool_rooms: list[str] = field(default_factory=list)
+    warm_rooms: list[str] = field(default_factory=list)
     cost_source: str = "rule"  # rule (2.5 %/K) | own (from the user's COP data)
     reasons: list[str] = field(default_factory=list)
 
@@ -79,6 +85,30 @@ def recommend(
     if not slope_known:
         t_cold = t_warm
 
+    rec = _recommend(
+        relevant, measured_slope, model, max_flow, cost_per_k, t_warm, t_cold, slope_known
+    )
+    # Distribution: some rooms too cool, others too warm at the same time.
+    errors = {r.config.name: (r.error(t_warm) + r.error(t_cold)) / 2 for r in relevant}
+    cool = sorted((n for n, e in errors.items() if e < -DIST_LIMIT), key=lambda n: errors[n])
+    warm = sorted((n for n, e in errors.items() if e > DIST_LIMIT), key=lambda n: -errors[n])
+    if cool and warm:
+        rec.cool_rooms, rec.warm_rooms = cool, warm
+        rec.reasons.append("distribution")
+    return rec
+
+
+def _recommend(
+    relevant: list[RoomResult],
+    measured_slope: float | None,
+    model: CurveModel | None,
+    max_flow: float | None,
+    cost_per_k: float,
+    t_warm: float,
+    t_cold: float,
+    slope_known: bool,
+) -> Recommendation:
+    """Curve or single-room recommendation for the evaluated range."""
     # One single room too cold while the others are fine -> fix that room.
     short = [r for r in relevant if min(r.error(t_warm), r.error(t_cold)) < SHORT_LIMIT]
     others = [r for r in relevant if r not in short]

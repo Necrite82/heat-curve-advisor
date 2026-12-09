@@ -99,6 +99,8 @@ def _rec_attrs(res: AnalysisResult) -> dict[str, Any]:
         "cost_source": rec.cost_source,
         "room": rec.room,
         "reasons": rec.reasons,
+        "rooms_too_cool": rec.cool_rooms,
+        "rooms_too_warm": rec.warm_rooms,
         "notes": res.notes,
     }
 

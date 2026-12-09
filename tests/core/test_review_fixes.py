@@ -201,3 +201,28 @@ def test_hot_water_nights_count_for_rooms_not_for_the_curve():
     assert curve is not None
     # the curve never sees the 60 °C hot water hours
     assert curve.vl(0) < 55
+
+
+def test_distribution_rooms_cool_and_warm():
+    """Mean fits, but rooms differ in both directions: name them (valves, not curve)."""
+    hours = make_hours(days=20)
+    offsets = {"a": -1.2, "b": +1.2, "c": 0.0, "d": -0.8, "e": +0.9}
+    for h in hours:
+        for r, off in offsets.items():
+            h.rooms[r] = 21.0 + off
+    rooms = [RoomConfig(r, f"Room {r}", target=21.0) for r in offsets]
+    res = run_analysis(hours, AnalysisConfig(rooms=rooms, max_flow=65), START + timedelta(days=20))
+    rec = res.recommendation
+    assert rec.status == "ok"
+    assert rec.cool_rooms == ["Room a", "Room d"]
+    assert rec.warm_rooms == ["Room b", "Room e"]
+    assert "distribution" in rec.reasons
+
+
+def test_no_distribution_hint_when_rooms_agree():
+    hours = make_hours(days=20)
+    for h in hours:
+        for r in ("a", "b", "c"):
+            h.rooms[r] = 21.1
+    res = run_analysis(hours, AnalysisConfig(rooms=ROOMS, max_flow=65), START + timedelta(days=20))
+    assert res.recommendation.cool_rooms == [] and res.recommendation.warm_rooms == []

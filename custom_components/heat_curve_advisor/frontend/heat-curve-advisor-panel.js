@@ -31,6 +31,10 @@ const TXT = {
     sure: "Schon sicher: Dein Haus verliert {h} kW je Grad Unterschied, bei −10 °C brauchst du etwa {l} kW.",
     rec: "Empfehlung",
     ok: "Kurve passt",
+    okTextDist: "Im Mittel liegen deine Räume im Ziel – die Kurve passt. Einzelne Räume weichen aber ab:",
+    distTitle: "Verteilung prüfen",
+    distText: "Manche Räume sind zu kühl, andere zu warm. Das liegt nicht an der Kurve, sondern an der Verteilung: Ventil-Voreinstellung bzw. Thermostatkopf in den kühlen Räumen etwas öffnen, in den warmen etwas schließen. Danach ein paar Tage beobachten.",
+    distCool: "zu kühl", distWarm: "zu warm",
     okText: "Deine Räume liegen bei den gemessenen Außentemperaturen im Ziel. Nichts zu tun.",
     observing: "Beobachtung nach Änderung",
     observingText: "Du hast die Kurve kürzlich geändert. Der Assistent beobachtet die Wirkung, bevor er wieder etwas empfiehlt.",
@@ -52,6 +56,7 @@ const TXT = {
       max_flow: "Achtung: Die neue Kurve erreicht bei −10 °C den max. Vorlauf.",
       extrapolated: "Für sehr kalte Tage hochgerechnet – nach Frostnächten genauer.",
       outdoor_range_small: "Bisher nur Nächte mit ähnlicher Außentemperatur – deshalb nur parallel verschieben. Ob die Kurve steiler oder flacher muss, zeigt sich nach kälteren Nächten.",
+      distribution: "Räume weichen in beide Richtungen ab – siehe „Verteilung prüfen“.",
       below_step: "Die nötige Änderung ist kleiner als ein Einstellschritt.",
     },
     done: "Erledigt – ich habe es eingestellt",
@@ -116,6 +121,10 @@ const TXT = {
     sure: "Already clear: your house loses {h} kW per degree of difference; at −10 °C you need about {l} kW.",
     rec: "Recommendation",
     ok: "The curve fits",
+    okTextDist: "On average your rooms meet their targets – the curve fits. Some rooms differ, though:",
+    distTitle: "Check the distribution",
+    distText: "Some rooms are too cool, others too warm. That is not the curve but the distribution: open the valve presetting or thermostatic head a little in the cool rooms and close it a little in the warm ones. Then watch for a few days.",
+    distCool: "too cool", distWarm: "too warm",
     okText: "Your rooms meet their targets at the measured outdoor temperatures. Nothing to do.",
     observing: "Observing after a change",
     observingText: "You changed the curve recently. The advisor watches the effect before recommending anything new.",
@@ -135,6 +144,7 @@ const TXT = {
       max_flow: "Note: at −10 °C the new curve reaches the maximum flow temperature.",
       extrapolated: "Estimated for very cold days – more precise after frosty nights.",
       outdoor_range_small: "So far only nights at similar outdoor temperatures – therefore a parallel shift only. Whether the curve needs to be steeper or flatter shows after colder nights.",
+      distribution: "Rooms differ in both directions – see “Check the distribution”.",
       below_step: "The change needed is smaller than one setting step.",
     },
     done: "Done – I changed it",
@@ -231,6 +241,7 @@ h3{font-size:19px;margin:26px 0 12px;font-weight:700}
 .set s{color:var(--mute);font-weight:400;margin-right:6px}
 .effects{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
 .pill{border-radius:12px;padding:8px 12px;background:var(--bg);border:1px solid var(--line);font-size:13px}
+.dist{margin-top:12px;padding:12px 14px;border-radius:14px;border:1px solid var(--line);background:color-mix(in srgb,var(--comfort) 12%,transparent)}.dist p{margin:4px 0 8px;font-size:14px}.distcols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.distcols ul{margin:4px 0 0;padding-left:18px;font-size:14px}.distcols .k{font-size:13px;color:var(--mute);font-weight:600}
 .pill b{display:block;font-size:18px}.pill span{display:block;font-size:12px;color:var(--mute)}
 details{border-top:1px solid var(--line);padding-top:8px;margin-top:10px}summary{cursor:pointer;font-weight:600;min-height:32px}
 ul{margin:6px 0;padding-left:20px}
@@ -337,6 +348,14 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     this._bind(e);
   }
 
+  // Rooms too cool and too warm at the same time: valves, not the curve.
+  _dist(r) {
+    if (!r?.cool_rooms?.length || !r?.warm_rooms?.length) return "";
+    const t = this.t, li = (xs) => xs.map((x) => `<li>${esc(x)}</li>`).join("");
+    return `<div class="dist"><b>${esc(t.distTitle)}</b><p>${esc(t.distText)}</p>
+      <div class="distcols"><div><span class="k">${esc(t.distCool)}</span><ul>${li(r.cool_rooms)}</ul></div><div><span class="k">${esc(t.distWarm)}</span><ul>${li(r.warm_rooms)}</ul></div></div></div>`;
+  }
+
   _mode(e) {
     const t = this.t, m = e.mode;
     const [cls, a, b] = !m.write_configured ? ["", t.advice, t.adviceSub] : m.writing ? ["auto", t.auto, t.autoSub] : ["off", t.autoOff, t.autoOffSub];
@@ -378,9 +397,10 @@ class HeatCurveAdvisorPanel extends HTMLElement {
         <details><summary>${esc(t.why)}</summary><p>${esc(settleH ? fill(t.settleHint, { n: days, h: p.needed }) : t.learnHint)}</p></details>
         ${b ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
     }
+    const dist = this._dist(r);
     if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(t.observingText)}</p>`;
-    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(t.ok)}</h2><p>${esc(t.okText)}</p>`;
-    if (r.status === "room_level") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomLevel)}</h2><p>${esc(fill(t.roomText, { r: r.room }))}</p>`;
+    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(t.ok)}</h2><p>${esc(dist ? t.okTextDist : t.okText)}</p>${dist}`;
+    if (r.status === "room_level") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomLevel)}</h2><p>${esc(fill(t.roomText, { r: r.room }))}</p>${dist}`;
     const keys = Object.keys(e.curve.params || {}).filter((k) => (e.curve.free || []).some((f) => f.key === k));
     const rows = keys.map((k) => {
       const o = r.params_old?.[k], n = r.params_new?.[k];
@@ -392,6 +412,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       ${rows ? `<div class="set">${rows}</div>` : ""}
       <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b>${this._eurPerDay(e, r.cost_pct) != null ? `<span>${esc(fill(t.perMonth, { m: this._eur(this._eurPerDay(e, r.cost_pct) * 30) }))}</span>` : ""}</div></div>
       <p class="mute">${esc(this._costNote(e))}</p>
+      ${dist}
       <details><summary>${esc(t.why)}</summary><ul>${(r.reasons || []).map((x) => t.reasons[x]).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
       <button class="btn" id="done">${esc(t.done)}</button>${rows ? `<button class="btn ghost" id="show">${esc(t.show)}</button>` : ""}
       ${this._msg ? `<div class="toast">${esc(this._msg)}</div>` : ""}`;

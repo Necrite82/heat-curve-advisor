@@ -200,6 +200,8 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "cost_source": rec.cost_source,
             "room": rec.room,
             "reasons": rec.reasons,
+            "cool_rooms": rec.cool_rooms,
+            "warm_rooms": rec.warm_rooms,
         },
         "progress": {
             "hours": res.progress_hours if res else 0,
