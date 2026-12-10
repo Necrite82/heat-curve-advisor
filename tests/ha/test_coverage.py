@@ -1,0 +1,620 @@
+"""Broader Home Assistant tests: statistics, costs, options flow, reconfigure, errors."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+import math
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+from homeassistant import config_entries
+from homeassistant.components.recorder.models import StatisticMeanType
+from homeassistant.components.recorder.statistics import async_import_statistics
+from homeassistant.core import HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant_custom_component.components.recorder.common import (
+    async_wait_recording_done,
+)
+
+from custom_components.heat_curve_advisor import _removal_message
+from custom_components.heat_curve_advisor.const import DOMAIN
+from custom_components.heat_curve_advisor.coordinator import on_fractions
+from custom_components.heat_curve_advisor.costs import energy_dashboard_prices
+from custom_components.heat_curve_advisor.settings import validate
+
+from .test_integration import CONFIG, ENERGY, TEMP, _states
+
+POWER = {"device_class": "power", "unit_of_measurement": "W", "state_class": "measurement"}
+FULL = {
+    **CONFIG,
+    "outdoor_damped": "sensor.thermostat_dampedoutdoortemp",
+    "flow_actual": "sensor.flow_actual",
+    "return_temp": "sensor.return_temp",
+    "heat_heating": "sensor.heat_heating",
+    "elec_heating": "sensor.elec_heating",
+    "heat_dhw": "sensor.heat_dhw",
+    "elec_dhw": "sensor.elec_dhw",
+    "flag_entities": ["binary_sensor.dhw"],
+    "compressor": "binary_sensor.compressor",
+    "sun": "sensor.pv_power",
+    "power": "sensor.hp_power",
+    "price_source": "entity",
+    "price_entity": "sensor.price",
+    "pv_share": True,
+    "rooms": {
+        "sensor.room_1": {"name": "Room 1", "target": 21, "weight": 1, "extra_heat": False},
+        "sensor.room_2": {"name": "Room 2", "target": 20, "weight": 1, "extra_heat": False},
+        "sensor.room_3": {"name": "Room 3", "target": 21, "weight": 1, "extra_heat": False},
+    },
+    "data_from": "2020-01-01 00:00:00",
+}
+
+
+def _meta(entity_id: str, kind: str) -> dict:
+    if kind == "energy":
+        return {
+            "mean_type": StatisticMeanType.NONE,
+            "has_sum": True,
+            "name": None,
+            "source": "recorder",
+            "statistic_id": entity_id,
+            "unit_class": "energy",
+            "unit_of_measurement": "kWh",
+        }
+    unit, unit_class = ("W", "power") if kind == "power" else ("°C", "temperature")
+    return {
+        "mean_type": StatisticMeanType.ARITHMETIC,
+        "has_sum": False,
+        "name": None,
+        "source": "recorder",
+        "statistic_id": entity_id,
+        "unit_class": unit_class,
+        "unit_of_measurement": unit,
+    }
+
+
+async def _import_history(hass: HomeAssistant, days: int = 12) -> None:
+    """Hourly statistics of a synthetic heat pump house for the last days."""
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(days=days)
+    series: dict[str, list[dict]] = {}
+    sums: dict[str, float] = {}
+
+    def mean(eid: str, ts, value: float) -> None:
+        series.setdefault(eid, []).append({"start": ts, "mean": value, "min": value, "max": value})
+
+    def energy(eid: str, ts, value: float) -> None:
+        sums[eid] = sums.get(eid, 0.0) + value
+        series.setdefault(eid, []).append({"start": ts, "sum": sums[eid], "state": sums[eid]})
+
+    ts = start
+    i = 0
+    while ts < end:
+        day = i // 24
+        local_hour = dt_util.as_local(ts).hour
+        t = 6.0 - 8.0 * day / days + 2.5 * math.sin((local_hour - 9) / 24 * 2 * math.pi)
+        flow = 48.5 - 0.9 * t
+        dhw = local_hour in (1, 18)
+        mean("sensor.boiler_outdoortemp", ts, t)
+        mean("sensor.thermostat_dampedoutdoortemp", ts, t)
+        mean("sensor.thermostat_hc1_targetflowtemp", ts, 60.0 if dhw else flow)
+        mean("sensor.flow_actual", ts, flow)
+        mean("sensor.return_temp", ts, flow - 4.0)
+        mean("sensor.room_1", ts, 21.0 + 0.2 * t)
+        mean("sensor.room_2", ts, 19.0 + 0.05 * t)
+        mean("sensor.room_3", ts, 22.0)
+        sunny = 9 <= local_hour <= 15 and day % 2 == 0
+        mean("sensor.pv_power", ts, 1500.0 if sunny else 0.0)
+        heat = max(0.0, 0.27 * (18.0 - t))
+        elec = heat / (7.5 - 0.1 * (flow - t))
+        energy("sensor.heat_heating", ts, 0.0 if dhw else heat)
+        energy("sensor.elec_heating", ts, 0.0 if dhw else elec)
+        energy("sensor.heat_dhw", ts, 2.0 if dhw else 0.0)
+        energy("sensor.elec_dhw", ts, 0.8 if dhw else 0.0)
+        energy("sensor.grid_import", ts, 0.6)
+        energy("sensor.grid_export", ts, 0.3 if sunny else 0.0)
+        energy("sensor.pv_energy", ts, 1.5 if sunny else 0.0)
+        energy("sensor.bat_out", ts, 0.1)
+        energy("sensor.bat_in", ts, 0.1)
+        ts += timedelta(hours=1)
+        i += 1
+    for eid, rows in series.items():
+        kind = (
+            "energy"
+            if eid.startswith(("sensor.heat_", "sensor.elec_", "sensor.grid_", "sensor.pv_e"))
+            or eid.startswith("sensor.bat_")
+            else "power"
+            if eid == "sensor.pv_power"
+            else "temp"
+        )
+        async_import_statistics(hass, _meta(eid, kind), rows)
+    await async_wait_recording_done(hass)
+
+
+def _more_states(hass: HomeAssistant) -> None:
+    _states(hass)
+    for eid in ("sensor.flow_actual", "sensor.return_temp", "sensor.room_3"):
+        hass.states.async_set(eid, "40", TEMP)
+    for eid in ("sensor.heat_heating", "sensor.elec_heating", "sensor.heat_dhw", "sensor.elec_dhw"):
+        hass.states.async_set(eid, "100", ENERGY)
+    hass.states.async_set("sensor.pv_power", "0", POWER)
+    hass.states.async_set("sensor.hp_power", "1200", POWER)
+    hass.states.async_set("binary_sensor.dhw", "on")
+    hass.states.async_set("binary_sensor.compressor", "on")
+
+
+PREFS = {
+    "entity": None,
+    "number": None,
+    "import": ["sensor.grid_import"],
+    "export": ["sensor.grid_export"],
+    "solar": ["sensor.pv_energy"],
+    "battery_out": ["sensor.bat_out"],
+    "battery_in": ["sensor.bat_in"],
+}
+
+
+async def test_full_analysis_with_statistics_and_costs(hass: HomeAssistant, freezer) -> None:
+    """Real statistics: building, curve, rooms, efficiency, cycling, sun and costs."""
+    now = dt_util.utcnow()
+    # price and a lasting curve change recorded in the past
+    freezer.move_to(now - timedelta(days=13))
+    hass.states.async_set("sensor.price", "0.30", {"unit_of_measurement": "EUR/kWh"})
+    hass.states.async_set("number.hc1_designtemp", "54", {"min": 30, "max": 90, "step": 1})
+    hass.states.async_set("binary_sensor.compressor", "off")
+    await async_wait_recording_done(hass)
+    freezer.move_to(now - timedelta(days=5))
+    hass.states.async_set("number.hc1_designtemp", "55", {"min": 30, "max": 90, "step": 1})
+    hass.states.async_set("binary_sensor.compressor", "on")
+    await async_wait_recording_done(hass)
+    freezer.move_to(now - timedelta(days=2))
+    hass.states.async_set("binary_sensor.compressor", "off")
+    hass.states.async_set("binary_sensor.compressor", "on")
+    await async_wait_recording_done(hass)
+    freezer.move_to(now)
+    _more_states(hass)
+    await _import_history(hass)
+
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=FULL)
+    entry.add_to_hass(hass)
+    with patch(
+        "custom_components.heat_curve_advisor.costs.energy_dashboard_prices",
+        AsyncMock(return_value=PREFS),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        coordinator = entry.runtime_data
+        res = coordinator.data
+        assert res.building is not None
+        assert res.curve is not None
+        assert res.rooms
+        assert res.efficiency is not None and res.efficiency.cop is not None
+        assert res.efficiency.starts_per_day is not None
+        assert "heating" in coordinator.today_energy
+        assert coordinator.heating_per_day is not None
+        assert coordinator.changes  # the lasting change of the design temperature
+        if not coordinator.costs.hours:  # right after local midnight: book older hours
+            coordinator.costs.costs_from = (now - timedelta(hours=6)).isoformat()
+            await coordinator.async_refresh()
+        info = coordinator.costs.summary(coordinator.conf)
+        assert info["configured"] is True
+        assert coordinator.costs.hours, "costs booked from the price history"
+        assert coordinator.costs.last_share is not None
+        # a second refresh books nothing twice
+        before = dict(coordinator.costs.hours)
+        await coordinator.async_refresh()
+        assert all(coordinator.costs.hours[k] == v for k, v in before.items())
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_energy_dashboard_prices_formats(hass: HomeAssistant) -> None:
+    """Current and legacy grid formats of the Energy dashboard are read."""
+    current = {
+        "energy_sources": [
+            {
+                "type": "grid",
+                "stat_energy_from": "sensor.imp",
+                "stat_energy_to": "sensor.exp",
+                "entity_energy_price": "sensor.price",
+                "number_energy_price": None,
+            },
+            {"type": "solar", "stat_energy_from": "sensor.pv"},
+            {"type": "battery", "stat_energy_from": "sensor.out", "stat_energy_to": "sensor.in"},
+        ]
+    }
+    legacy = {
+        "energy_sources": [
+            {
+                "type": "grid",
+                "flow_from": [
+                    {
+                        "stat_energy_from": "sensor.imp",
+                        "entity_energy_price": None,
+                        "number_energy_price": 0.31,
+                    }
+                ],
+                "flow_to": [{"stat_energy_to": "sensor.exp"}],
+            }
+        ]
+    }
+    target = "homeassistant.components.energy.data.async_get_manager"
+    with patch(target, AsyncMock(return_value=SimpleNamespace(data=current))):
+        out = await energy_dashboard_prices(hass)
+    assert out["entity"] == "sensor.price"
+    assert out["import"] == ["sensor.imp"] and out["export"] == ["sensor.exp"]
+    assert out["solar"] == ["sensor.pv"]
+    assert out["battery_out"] == ["sensor.out"] and out["battery_in"] == ["sensor.in"]
+    with patch(target, AsyncMock(return_value=SimpleNamespace(data=legacy))):
+        out = await energy_dashboard_prices(hass)
+    assert out["number"] == 0.31 and out["entity"] is None
+    with patch(target, AsyncMock(side_effect=RuntimeError("no energy"))):
+        out = await energy_dashboard_prices(hass)
+    assert out["import"] == [] and out["entity"] is None
+
+
+async def test_cost_tracker_edge_cases(hass: HomeAssistant) -> None:
+    """Price sources none/energy, unreadable price, statistic write failure."""
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    tracker = entry.runtime_data.costs
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+
+    await tracker.async_update([], {"price_source": "none"}, end, 1.0)
+    assert tracker.summary({})["configured"] is False
+
+    hass.states.async_set("sensor.bad_price", "abc")
+    assert tracker._current_price("sensor.bad_price", None) is None
+    assert tracker._current_price("sensor.missing", None) is None
+    assert tracker._current_price(None, 0.2) == 0.2
+
+    with patch(
+        "custom_components.heat_curve_advisor.costs.energy_dashboard_prices",
+        AsyncMock(return_value={**PREFS, "number": 0.25}),
+    ):
+        await tracker.async_update([], {"price_source": "energy"}, end, 1.0)
+    assert tracker.price_now == 0.25
+
+    with patch(
+        "custom_components.heat_curve_advisor.costs.async_add_external_statistics",
+        side_effect=RuntimeError("recorder busy"),
+    ):
+        tracker._write_statistics([{"start": end, "sum": 1.0, "state": 1.0}])
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+def test_on_fractions() -> None:
+    """Share of each hour a binary entity was on."""
+    t0 = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    states = [
+        SimpleNamespace(last_changed=t0, state="on"),
+        SimpleNamespace(last_changed=t0 + timedelta(minutes=30), state="off"),
+        SimpleNamespace(last_changed=t0 + timedelta(minutes=90), state="on"),
+    ]
+    out = on_fractions(states, t0, t0 + timedelta(hours=3))
+    assert out[t0.timestamp()] == 0.5
+    assert out[(t0 + timedelta(hours=1)).timestamp()] == 0.5
+    assert out[(t0 + timedelta(hours=2)).timestamp()] == 1.0
+    assert on_fractions([], t0, t0 + timedelta(hours=1)) == {}
+
+
+async def test_validate_reports_every_problem(hass: HomeAssistant) -> None:
+    """The settings page gets a clear error for each wrong field."""
+    _states(hass)
+    hass.states.async_set("switch.x", "on")
+    conf, errors = validate(
+        hass,
+        {
+            "outdoor": "switch.x",
+            "flow_target": "sensor.missing",
+            "emitter": "lava",
+            "max_flow": "hot",
+            "curve_model": "magic",
+            "heat_source": "unicorn",
+            "price_source": "gold",
+            "rooms": {},
+            "virtual_write": True,
+            "lookback_days": 5000,
+            "price_fixed": None,
+        },
+    )
+    assert errors["outdoor"] == "wrong_type"
+    assert errors["flow_target"] == "unknown_entity"
+    assert errors["emitter"] == "invalid"
+    assert errors["max_flow"] == "not_a_number"
+    assert errors["curve_model"] == "invalid"
+    assert errors["heat_source"] == "invalid"
+    assert errors["price_source"] == "invalid"
+    assert errors["rooms"] == "required"
+    assert errors["lookback_days"] == "out_of_range"
+    assert errors["virtual_rooms"] == "required"
+    assert errors["virtual_target"] == "required"
+    assert errors["virtual_accept_risk"] == "accept_required"
+
+    _, errors = validate(hass, {**CONFIG, "price_source": "entity"})
+    assert errors["price_entity"] == "required"
+    _, errors = validate(hass, {**CONFIG, "price_source": "fixed"})
+    assert errors["price_fixed"] == "required"
+    conf, errors = validate(
+        hass,
+        {
+            **CONFIG,
+            "flag_entities": ["switch.x", "sensor.room_1"],
+            "compressor": "switch.x",
+            "fuel": "sensor.boiler_nrgsuppheating",
+            "fuel_factor": 10,
+            "source_temp": "sensor.room_2",
+            "power": "sensor.room_2",
+            "virtual_rooms": ["sensor.room_1"],
+            "virtual_stop_value": -1,
+            "data_from": "2026-12-01 00:00:00",
+        },
+    )
+    assert errors == {"flags.1": "wrong_type"}
+    assert conf["flag_entities"] == ["switch.x"]
+    assert conf["virtual_stop_value"] == -1
+
+
+async def _menu(hass, flow_id, choice):
+    return await hass.config_entries.options.async_configure(flow_id, {"next_step_id": choice})
+
+
+async def test_options_flow_all_steps(hass: HomeAssistant) -> None:
+    """Walk through every options step, including the guided removal."""
+    _states(hass)
+    hass.states.async_set("sensor.no_stats", "3", {"unit_of_measurement": "°C"})
+    async_mock_service(hass, "number", "set_value")
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    options = hass.config_entries.options
+
+    result = await options.async_init(entry.entry_id)
+    flow_id = result["flow_id"]
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "general")
+    result = await options.async_configure(flow_id, {"outdoor": "sensor.no_stats"})
+    assert result["errors"] == {"outdoor": "no_statistics"}
+    result = await options.async_configure(flow_id, {"outdoor": "sensor.boiler_outdoortemp"})
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "circuit")
+    circuit = {
+        "heat_source": "air_hp",
+        "design_outdoor": -12,
+        "emitter": "radiators",
+        "flow_target": "sensor.thermostat_hc1_targetflowtemp",
+        "max_flow": 60,
+        "curve_model": "buderus",
+    }
+    result = await options.async_configure(flow_id, circuit)
+    assert result["step_id"] == "curve"
+    result = await options.async_configure(
+        flow_id, {"design": 55, "footpoint": 25, "offset": 1, "t_design": -10}
+    )
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "energy")
+    result = await options.async_configure(
+        flow_id, {"price_source": "fixed", "price_fixed": 0.3, "pv_share": False}
+    )
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "rooms")
+    result = await options.async_configure(flow_id, {"rooms": ["sensor.room_1", "sensor.room_2"]})
+    assert result["step_id"] == "room"
+    result = await options.async_configure(
+        flow_id, {"target": 21, "weight": 1, "extra_heat": False}
+    )
+    result = await options.async_configure(flow_id, {"target": 20, "weight": 1, "extra_heat": True})
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "advanced")
+    result = await options.async_configure(
+        flow_id,
+        {
+            "lookback_days": 30,
+            "night_start": 22,
+            "night_end": 6,
+            "max_valid_room": 24,
+            "advice_repairs": False,
+        },
+    )
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "virtual")
+    result = await options.async_configure(
+        flow_id, {"virtual_write": True, "virtual_accept_risk": False}
+    )
+    assert result["errors"] == {"virtual_accept_risk": "accept_required"}
+    result = await options.async_configure(
+        flow_id, {"virtual_write": True, "virtual_accept_risk": True}
+    )
+    assert result["errors"] == {"virtual_target": "target_required"}
+    result = await options.async_configure(
+        flow_id, {"virtual_write": False, "virtual_accept_risk": False}
+    )
+    assert result["type"] is FlowResultType.MENU
+
+    result = await _menu(hass, flow_id, "baseline")
+    result = await options.async_configure(flow_id, {"renew": True, "confirm": False})
+    assert result["errors"] == {"confirm": "confirm_required"}
+    result = await options.async_configure(flow_id, {"renew": True, "confirm": True})
+    assert result["type"] is FlowResultType.MENU
+
+    hass.states.async_set("number.hc1_designtemp", "58", {"min": 30, "max": 90, "step": 1})
+    result = await _menu(hass, flow_id, "restore")
+    result = await options.async_configure(flow_id, {"confirm": False})
+    assert result["errors"] == {"confirm": "confirm_required"}
+    result = await options.async_configure(flow_id, {"confirm": True})
+    assert result["step_id"] == "restore_result"
+    result = await options.async_configure(flow_id, {})
+    assert result["type"] is FlowResultType.MENU
+    assert "undo_restore" in result["menu_options"]
+
+    result = await _menu(hass, flow_id, "undo_restore")
+    assert result["step_id"] == "undo_restore"
+    result = await options.async_configure(flow_id, {"confirm": False})
+    assert result["errors"] == {"confirm": "confirm_required"}
+
+    result = await options.async_init(entry.entry_id)
+    flow_id = result["flow_id"]
+    result = await _menu(hass, flow_id, "remove")
+    result = await options.async_configure(flow_id, {"choice": "keep"})
+    assert result["step_id"] == "remove_done"
+    result = await options.async_configure(flow_id, {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options["virtual_write"] is False
+    await hass.async_block_till_done()
+
+    result = await options.async_init(entry.entry_id)
+    result = await _menu(hass, result["flow_id"], "finish")
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_config_flow_checks_and_reconfigure(hass: HomeAssistant) -> None:
+    """Sensors without statistics are refused; one entry per circuit; reconfigure."""
+    _states(hass)
+    hass.states.async_set("sensor.no_stats", "3", {"unit_of_measurement": "°C"})
+    flow = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"name": "House", "outdoor": "sensor.no_stats"}
+    )
+    assert result["errors"] == {"outdoor": "no_statistics"}
+
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="House",
+        data=CONFIG,
+        unique_id="sensor.thermostat_hc1_targetflowtemp",
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"], {"name": "House", "outdoor": "sensor.boiler_outdoortemp"}
+    )
+    assert result["step_id"] == "circuit"
+    result = await hass.config_entries.flow.async_configure(
+        flow["flow_id"],
+        {
+            "heat_source": "air_hp",
+            "design_outdoor": -10,
+            "emitter": "radiators",
+            "flow_target": "sensor.thermostat_hc1_targetflowtemp",
+            "max_flow": 60,
+            "curve_model": "none",
+        },
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    result = await entry.start_reconfigure_flow(hass)
+    assert result["step_id"] == "reconfigure"
+    base = {
+        "outdoor": "sensor.boiler_outdoortemp",
+        "heat_source": "air_hp",
+        "design_outdoor": -14,
+        "emitter": "underfloor",
+        "flow_target": "sensor.thermostat_hc1_targetflowtemp",
+        "max_flow": 45,
+    }
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**base, "flow_actual": "sensor.no_stats"}
+    )
+    assert result["errors"] == {"flow_actual": "no_statistics"}
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], base)
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    await hass.async_block_till_done()
+    assert entry.data["emitter"] == "underfloor"
+    assert entry.data["design_outdoor"] == -14
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_switch_reports_write_failure(hass: HomeAssistant) -> None:
+    """Turning automatic mode on with an unreachable controller raises a clear error."""
+    _states(hass)
+    hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
+    options = {
+        **CONFIG,
+        "virtual_rooms": ["sensor.room_1", "sensor.room_2"],
+        "virtual_write": True,
+        "virtual_accept_risk": True,
+        "virtual_target": "number.remote_temp",
+        "virtual_stop_value": -1,
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    switch = next(
+        e.entity_id
+        for e in er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)
+        if e.domain == "switch"
+    )
+    calls = async_mock_service(hass, "number", "set_value")
+    await hass.services.async_call("switch", "turn_off", {"entity_id": switch}, blocking=True)
+    await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    assert calls
+    hass.services.async_remove("number", "set_value")
+    entry.runtime_data.virtual.last_written = None
+    try:
+        await hass.services.async_call("switch", "turn_on", {"entity_id": switch}, blocking=True)
+    except HomeAssistantError as err:
+        assert err.translation_key == "write_failed"
+    else:
+        raise AssertionError("expected HomeAssistantError")
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_panel_registration_with_frontend(hass: HomeAssistant) -> None:
+    """With a web server and frontend the sidebar panel and static files are registered."""
+    from custom_components.heat_curve_advisor import panel
+
+    hass.http = MagicMock()
+    hass.http.async_register_static_paths = AsyncMock()
+    hass.config.components.add("frontend")
+    with (
+        patch.object(panel.panel_custom, "async_register_panel", AsyncMock()) as register,
+        patch.object(panel.frontend, "async_remove_panel") as remove,
+    ):
+        await panel.async_setup_panel(hass)
+        await panel.async_setup_panel(hass)  # second entry: nothing twice
+        assert register.call_count == 1
+        hass.http.async_register_static_paths.assert_called_once()
+        panel.async_remove_panel_if_unused(hass)
+        remove.assert_called_once()
+
+
+def test_removal_message_variants() -> None:
+    """German and English texts for every removal situation."""
+    entry = SimpleNamespace(title="House")
+    baseline = {"curve_params": {"design": 55}, "entities": {"number.x": {"state": "1"}}}
+    for lang in ("de", "en"):
+        hass = SimpleNamespace(config=SimpleNamespace(language=lang))
+        text, title = _removal_message(hass, entry, baseline, "file.json", {})
+        assert "55" in text and "file.json" in text and title
+        text, _ = _removal_message(
+            hass,
+            entry,
+            baseline,
+            None,
+            {"active": True, "target": "number.remote", "stop_written": None, "last_written": 20.5},
+        )
+        assert "20.5" in text and "number.remote" in text
+        text, _ = _removal_message(
+            hass, entry, None, None, {"active": True, "target": "number.remote", "stop_written": -1}
+        )
+        assert "-1" in text

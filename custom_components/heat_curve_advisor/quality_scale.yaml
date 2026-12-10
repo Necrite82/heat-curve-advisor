@@ -1,0 +1,97 @@
+# Integration Quality Scale – self-assessment (target: Gold).
+# Rules as of home-assistant/core script/hassfest/quality_scale.py, checked 2026-12-10.
+# Custom integrations get no official tier; this file documents the status per rule.
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: The integration registers no service actions (only entities and websocket commands of its own panel).
+  appropriate-polling: done
+  brands: done
+  common-modules: done
+  config-flow: done
+  config-flow-test-coverage: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: No service actions.
+  docs-conditions:
+    status: exempt
+    comment: The integration provides no conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  docs-triggers:
+    status: exempt
+    comment: The integration provides no triggers.
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure:
+    status: done
+    comment: There is no connection to test; the selected sensors must exist and have long-term statistics.
+  test-before-setup: done
+  unique-config-entry:
+    status: done
+    comment: One entry per heating circuit (unique id = flow target sensor); several circuits are allowed on purpose.
+
+  # Silver
+  action-exceptions:
+    status: done
+    comment: No service actions; entity actions (switch) raise translated HomeAssistantError on failure.
+  config-entry-unloading: done
+  docs-configuration-parameters: done
+  docs-installation-parameters: done
+  entity-unavailable: done
+  integration-owner: done
+  log-when-unavailable:
+    status: done
+    comment: The DataUpdateCoordinator logs failures and recovery once.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: No authentication; only local Home Assistant data is used.
+  test-coverage: done
+
+  # Gold
+  devices:
+    status: done
+    comment: One service device per entry.
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: Calculated integration without a device that could be discovered.
+  discovery-update-info:
+    status: exempt
+    comment: No discovery.
+  docs-data-update: done
+  docs-examples: done
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting: done
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Exactly one service device per entry; no devices appear later.
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default: done
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues: done
+  stale-devices:
+    status: exempt
+    comment: The single service device is removed together with its entry.
+
+  # Platinum (not targeted yet)
+  async-dependency:
+    status: exempt
+    comment: No external libraries.
+  inject-websession:
+    status: exempt
+    comment: No HTTP requests to external services.
+  strict-typing: todo

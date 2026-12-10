@@ -26,6 +26,10 @@ Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner H
 - Frost-Vorschau aus der Wetterprognose
 - Interaktive Seite in der Seitenleiste mit „Was wäre wenn“-Reglern
 
+**Dokumentation:** [docs/dokumentation.md](docs/dokumentation.md) – Einrichtung und Einstellungen, Aktualisierung, Entitäten, Beispiele, Grenzen, Fehlersuche, Entfernen.
+
+**Qualität:** Die Integration folgt der [Integration Quality Scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/) von Home Assistant bis Gold – Stand je Regel in [quality_scale.yaml](custom_components/heat_curve_advisor/quality_scale.yaml).
+
 Vollständiges Konzept: [docs/concept.de.md](docs/concept.de.md)
 
 ## Installation (Beta)

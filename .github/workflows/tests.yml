@@ -31,3 +31,4 @@ jobs:
       - run: >-
           pytest tests/core tests/ha -q -p pytest_homeassistant_custom_component
           --cov=custom_components/heat_curve_advisor --cov-report=term-missing
+          --cov-fail-under=95

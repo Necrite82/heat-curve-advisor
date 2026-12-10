@@ -1,0 +1,153 @@
+# Heizkurven-Assistent – Dokumentation
+
+🇬🇧 [English version](documentation.md)
+
+Der Heizkurven-Assistent wertet aus, wie gut die Heizkurve deiner Heizung zu deinem Haus passt, und empfiehlt Änderungen in den Begriffen deines Herstellers. Er liest nur Daten, die Home Assistant ohnehin aufzeichnet; standardmäßig verändert er nichts an der Heizung.
+
+## Wofür
+
+- **Passt meine Heizkurve?** Ob deine Räume bei verschiedenen Außentemperaturen ihr Ziel erreichen – mit konkreter Empfehlung („Anhebung +1“, „Auslegung 55 → 57 °C“), Begründung und Kostenwirkung.
+- **Welcher Raum ist der Engpass?** Welcher Raum bei Kälte zuerst zu kühl wird – und ob die Kurve oder ein einzelnes Ventil der bessere Hebel ist.
+- **Was kostet es?** Kosten jetzt, heute und pro Tag, und was eine Kurvenänderung kosten oder sparen würde.
+- **Wie effizient ist die Anlage?** Arbeitszahl (Wärmepumpe), Nutzungsgrad und Brennwert-Prüfung (Kessel), Spreizung, Takten.
+- **Vorher/Nachher:** Der Assistent erkennt Kurvenänderungen, wartet, bis sich die Räume eingependelt haben, und bewertet dann die neue Einstellung.
+
+## Unterstützte Anlagen
+
+Jede witterungsgeführte Heizung, deren Werte in Home Assistant ankommen – herstellerunabhängig. Du wählst nur Entitäten aus; Vorschläge gibt es u. a. für EMS-ESP (Bosch/Buderus), HeishaMon (Panasonic) und übliche Namen.
+
+| Wärmeerzeuger | Hinweise |
+|---|---|
+| Luft-Wärmepumpe | Voreinstellung |
+| Sole/Wasser-Wärmepumpe | optional Soletemperatur für eigene Kosten je K |
+| Gas-/Öl-Brennwertkessel | Brennstoff-Zähler (m³, l, kg oder kWh) optional; Brennwert-Prüfung |
+| Gas-/Ölkessel ohne Brennwert | Brennstoff-Zähler optional |
+| Pellet-/Holzkessel | Brennstoff-Zähler optional |
+| Fernwärme | Rücklauf-Prüfung |
+
+Heizkurven-Modelle: Bosch/Buderus (Auslegung, Fußpunkt, Anhebung), Viessmann (Neigung, Niveau), Vaillant (Näherung), Zwei-Punkt-Kurven oder keines. Hybrid-Anlagen: vorerst den Haupterzeuger wählen.
+
+## Voraussetzungen
+
+- Home Assistant 2026.11 oder neuer.
+- Sensoren mit **Langzeitstatistik** (`state_class`): Außentemperatur, Vorlauf-Soll, Raumtemperaturen. Die Einrichtung lehnt Sensoren ohne Statistik ab.
+- Empfohlen: Wärme- und Stromzähler (kWh) fürs Heizen, bei Wärmepumpen auch für Warmwasser.
+- Einige Tage Daten. Gebäudemodell und Effizienz nutzen die bereits aufgezeichneten Tage; Kurve und Räume die Daten nach der letzten Kurvenänderung.
+
+## Installation
+
+1. Marketplace → ⋮ → *Benutzerdefinierte Repositories* → `https://github.com/Necrite82/heat-curve-advisor` hinzufügen, Typ *Integration*.
+2. **Heat Curve Advisor** installieren und Home Assistant neu starten.
+3. *Einstellungen → Geräte & Dienste → Integration hinzufügen → Heat Curve Advisor*.
+
+### Felder bei der Einrichtung
+
+| Schritt | Feld | Bedeutung |
+|---|---|---|
+| 1 | Name | Name des Eintrags (ein Eintrag je Heizkreis). |
+| 1 | Außentemperatur (gedämpft optional) | Fühler, den deine Regelung nutzt; der gedämpfte Wert wird bevorzugt. |
+| 1 | Daten verwenden ab (optional) | Ältere Daten zählen für Kurve und Räume nicht, z. B. vor dem Abschalten einer Nachtabsenkung. |
+| 2 | Wärmeerzeuger, Heizflächen | Bestimmen Effizienz-Werte, Kosten-Faustwerte, übliche Spreizung und Hinweise. |
+| 2 | Norm-Außentemperatur | Kälteste Außentemperatur, für die das Haus ausgelegt ist (Heizlast-Bericht). |
+| 2 | Vorlauf-Soll / Vorlauf / Rücklauf | Vorlauf-Soll ist Pflicht; Vorlauf und Rücklauf ermöglichen Spreizungs- und Rücklauf-Prüfung. |
+| 2 | Max. Vorlauf | Obergrenze deiner Anlage; Empfehlungen überschreiten sie nie. |
+| 2 | Heizkurven-Art | Modell, mit dem Empfehlungen in die Begriffe deiner Regelung übersetzt werden. |
+| 3 | Kurven-Parameter | Aktuelle Werte; optional die Entitäten dazu (Änderungen werden dann automatisch erkannt). |
+| 4 | Energie und Status | Wärme-/Stromzähler, störende Status-Entitäten (Warmwasser, Abtauen …), Verdichter/Brenner, Sonne, Brennstoff-Zähler, Preisquelle, feste Kosten, PV-Anteil. |
+| 5 | Räume | Fühler beheizter Räume, je mit Wunschtemperatur, Gewicht und „Fremdwärme“ (z. B. Kaminofen). |
+
+## Einstellungen (nach der Einrichtung)
+
+Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admins) oder unter *Einstellungen → Geräte & Dienste → Heat Curve Advisor → Konfigurieren* ändern. **Neu konfigurieren** (⋮-Menü) ordnet die wichtigsten Sensoren neu zu, ohne den Rest anzufassen.
+
+| Bereich | Optionen |
+|---|---|
+| Allgemein | Außenfühler, Daten verwenden ab |
+| Heizkreis | Wärmeerzeuger, Heizflächen, Norm-Außentemperatur, Vorlauf/Rücklauf, max. Vorlauf |
+| Heizkurve | Modell, Parameter, Parameter-Entitäten |
+| Energie & Kosten | Zähler, Status-Entitäten, Verdichter/Brenner, Sonne, Brennstoff-Zähler und Faktor, Nutzungsgrad, Soletemperatur, aktuelle Leistung, **Preisquelle** (wie im Energie-Dashboard, eigene Entität, fester Wert, keine), **feste Kosten pro Monat**, **PV/Akku kostenlos** |
+| Räume | Fühler, Wunsch, Gewicht, Fremdwärme |
+| Auswertung | ausgewertete Tage, Nachtstunden, Raumwerte ignorieren über, Hinweise unter Reparaturen an/aus |
+| Virtueller Raumfühler | Räume, Schreiben in die Regelung (nur mit Risiko-Bestätigung), Ziel-Entität, Wert beim Stoppen |
+| Ausgangswerte | ansehen, neu speichern (mit Bestätigung), wiederherstellen und rückgängig machen (Vorschau + Bestätigung) |
+
+## Aktualisierung der Daten
+
+- Die Auswertung läuft einmal pro Stunde (kurz nach jeder vollen Stunde) auf der stündlichen Langzeitstatistik. Der Button **Jetzt neu berechnen** startet sie sofort.
+- Kosten werden je **abgeschlossener Stunde** mit dem Preis dieser Stunde festgeschrieben; ein späterer Preis- oder Anbieterwechsel ändert die Vergangenheit nie.
+- Die Seite lädt alle 5 Minuten neu; Live-Werte (jetzt, Raumtemperaturen) sofort.
+
+## Entitäten
+
+| Entität | Beschreibung |
+|---|---|
+| Wärmeverlust (kW/K), Heizgrenze, Heizlast bei −10/−15/−20 °C | Gebäudemodell (−15/−20 standardmäßig aus) |
+| Kurvensteigung, Vorlauf bei 0 °C, max. Vorlauf erreicht bei | Gemessene Heizkurve |
+| Engpassraum | Raum mit der größten Unterschreitung bei Kälte |
+| Empfehlung | `ok`, `change`, `room_level`, `observing`, `insufficient_data`; Attribute mit Parametern alt/neu, Kostenwirkung, Gründen, zu kühlen/warmen Räumen |
+| Arbeitszahl bei 0 °C, Nutzungsgrad, Spreizung, Warmwasser-Anteil, Starts pro Tag, Stunden mit niedrigem Rücklauf | Effizienz (nur die, die zum Wärmeerzeuger passen) |
+| Heizkosten heute, Energie heute | Kosten und Energie der abgeschlossenen Stunden von heute |
+| Ausgangswerte gespeichert, Datenstunden | Diagnose |
+| Virtuelle Raumtemperatur | nur wenn eingerichtet |
+| Buttons: Ich habe die Heizkurve geändert, jetzt neu berechnen | |
+| Schalter: virtuelle Raumtemperatur schreiben | nur wenn Schreiben eingeschaltet ist |
+| Langzeitstatistik `heat_curve_advisor:costs_<eintrag>` | Kumulierte Kosten, nutzbar in Statistik-Diagrammen |
+
+## Beispiele
+
+Benachrichtigung bei einer neuen Empfehlung:
+
+```yaml
+automation:
+  - alias: "Heizkurve: neue Empfehlung"
+    triggers:
+      - trigger: state
+        entity_id: sensor.heizkurven_assistent_empfehlung
+        to: "change"
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            Heizkurven-Assistent: {{ state_attr('sensor.heizkurven_assistent_empfehlung', 'parameters_old') }}
+            → {{ state_attr('sensor.heizkurven_assistent_empfehlung', 'parameters_new') }}
+```
+
+Heizkosten pro Tag in einer Statistik-Diagramm-Karte:
+
+```yaml
+type: statistics-graph
+entities:
+  - heat_curve_advisor:costs_<eintrag_id>
+stat_types: [change]
+period: day
+```
+
+## Bekannte Grenzen
+
+- Empfehlungen sind nur so gut wie die Raumfühler: Fühler an Wärmequellen, in der Sonne oder neben dem Kaminofen verfälschen das Ergebnis (solche Räume als „Fremdwärme“ markieren).
+- Bei Nächten mit ähnlicher Außentemperatur ist nur eine Parallelverschiebung bewertbar; steiler/flacher braucht kältere Nächte.
+- Hybrid-Anlagen (Wärmepumpe + Kessel) werden noch nicht getrennt ausgewertet.
+- Kosten beginnen, sobald ein Preis gewählt ist; frühere Tage werden nicht rückwirkend gerechnet. Feste Kosten stehen getrennt und gehen nicht in „Was wäre wenn“ ein.
+- Das Schreiben des virtuellen Raumfühlers verändert die Heizung; nur nach ausdrücklichem Einschalten und auf eigenes Risiko.
+- Ein Eintrag je Heizkreis; mehrere Heizkreise brauchen mehrere Einträge.
+
+## Fehlersuche
+
+| Symptom | Ursache und Abhilfe |
+|---|---|
+| Tagelang „zu wenig Daten“ | Die Lernanzeige nennt, was fehlt (Stunden nach einer Änderung, Nachtstunden je Raum, Kurvendaten). Sensoren brauchen Langzeitstatistik. |
+| Reparatur „keine Statistik“ | Dem Sensor fehlt die `state_class`. Anderen Sensor wählen oder die state_class ergänzen. |
+| Raum „noch keine Auswertung“ | Bisher weniger als 24 Nachtstunden (23–6 Uhr) für diesen Raum, oder Werte über der Grenze „ignorieren über“. |
+| Keine Kosten | Preisquelle in den Einstellungen wählen; bei „wie im Energie-Dashboard“ muss dort beim Stromnetz ein Preis hinterlegt sein. |
+| Hinweis „Spreizung niedrig“, obwohl alles passt | Die übliche Spanne hängt von Wärmeerzeuger und Heizflächen ab – beides prüfen. Einzelne Hinweise lassen sich unter Reparaturen ignorieren. |
+| Seite nach einem Update leer | Seite neu laden bzw. App schließen und neu öffnen. |
+| Reparatur „Schreiben fehlgeschlagen“ | Die Ziel-Entität der Regelung war nicht erreichbar; der Schalter stoppt die Automatik. |
+
+Diagnose: *Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Diagnose herunterladen* (anonymisiert).
+
+## Entfernen
+
+1. Seite → **Einstellungen → 9 · Integration entfernen** (oder ⋮ *Konfigurieren → Integration entfernen …*): auf den Stand vor der Installation zurücksetzen (Vorschau + Bestätigung) oder alles so lassen. Eine eingeschaltete Automatik wird zuerst ausgeschaltet.
+2. *Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen*.
+3. Beim Löschen werden die Ausgangswerte als `heat_curve_advisor_backup_<datum>.json` im Konfigurationsordner gespeichert und in einer Benachrichtigung angezeigt. Das Löschen selbst schreibt nichts Neues in die Heizung (nur wenn die Automatik noch an ist, einmalig ihren Wert beim Stoppen).
+4. Optional: das Repository im Marketplace entfernen. Die Kostenstatistik lässt sich unter *Entwicklerwerkzeuge → Statistik* löschen.

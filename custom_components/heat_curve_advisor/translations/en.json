@@ -143,7 +143,41 @@
           "target": "The temperature you want in this room. Too-low results are judged against it.",
           "weight": "How important this room is: 0 = only shown, 1 = normal, 2–3 = more important (e.g. living room)."
         }
+      },
+      "reconfigure": {
+        "title": "Reassign sensors",
+        "description": "Reassign the main sensors here, e.g. after replacing a sensor or when entities were renamed. All other settings are kept.",
+        "data": {
+          "outdoor": "Outdoor temperature",
+          "outdoor_damped": "Damped outdoor temperature (optional)",
+          "emitter": "Heat emitters",
+          "flow_target": "Flow temperature target",
+          "flow_actual": "Flow temperature actual (optional)",
+          "return_temp": "Return temperature (optional)",
+          "max_flow": "Maximum flow temperature",
+          "heat_source": "Heat source",
+          "design_outdoor": "Design outdoor temperature"
+        },
+        "data_description": {
+          "outdoor_damped": "Many controllers average the outdoor temperature over hours (\"damped\"). If yours provides it, select it – the heating curve is calculated from it.",
+          "outdoor": "The outdoor temperature your heat pump uses (usually from its own outdoor sensor). Must have long-term statistics.",
+          "emitter": "What heats your rooms. Underfloor heating reacts slowly; the advisor then waits longer and suggests smaller steps.",
+          "flow_target": "The flow temperature the controller asks for (\"target\", \"set\", \"calculated\"), not the measured one.",
+          "flow_actual": "Measured flow temperature. Optional, used for checks.",
+          "return_temp": "Measured return temperature. Optional, used for the flow/return spread.",
+          "max_flow": "The maximum flow temperature set on your controller. Recommendations never go above it.",
+          "heat_source": "What produces the heat? Efficiency values, the cost per degree of flow temperature and the hints depend on it. Hybrid systems (heat pump + boiler): choose the main heat source for now.",
+          "design_outdoor": "The coldest outdoor temperature the house is designed for (often in the heat load report). Used for the hint \"max. flow reached too early\" and for judging rooms in frost."
+        }
       }
+    },
+    "error": {
+      "no_statistics": "This sensor has no long-term statistics (state_class missing). Nothing can be analysed without statistics – choose a sensor with statistics or add the state_class.",
+      "unknown_entity": "This entity does not exist (any more)."
+    },
+    "abort": {
+      "already_configured": "There is already a Heat Curve Advisor for this heating circuit (this flow target).",
+      "reconfigure_successful": "Saved. The integration was reloaded."
     }
   },
   "options": {
@@ -375,7 +409,9 @@
     "error": {
       "accept_required": "Please confirm the warning to enable writing.",
       "target_required": "Please select the target entity.",
-      "confirm_required": "Please confirm first."
+      "confirm_required": "Please confirm first.",
+      "no_statistics": "This sensor has no long-term statistics (state_class missing). Nothing can be analysed without statistics – choose a sensor with statistics or add the state_class.",
+      "unknown_entity": "This entity does not exist (any more)."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
@@ -552,6 +588,11 @@
     "advice_district_return_high": {
       "title": "District heating return mostly above {limit} °C",
       "description": "{title}: in {share} % of the heating hours the return was above {limit} °C (mean {median} °C). Many suppliers require a low return temperature; check your connection conditions. A lower heating curve or hydronic balancing usually helps. Advice only – nothing is changed."
+    }
+  },
+  "exceptions": {
+    "write_failed": {
+      "message": "The value could not be written to {entity}. Check that the heating controller is reachable – details are under Repairs."
     }
   }
 }

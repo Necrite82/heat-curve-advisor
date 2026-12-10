@@ -77,6 +77,43 @@ from .const import (
     PRICE_SOURCES,
 )
 
+# Fields of the circuit and the energy step (cleared when left empty).
+CIRCUIT_KEYS = [
+    CONF_HEAT_SOURCE,
+    CONF_DESIGN_OUTDOOR,
+    CONF_EMITTER,
+    CONF_FLOW_TARGET,
+    CONF_FLOW_ACTUAL,
+    CONF_RETURN,
+    CONF_MAX_FLOW,
+    CONF_CURVE_MODEL,
+]
+# Core sensors that can be changed with "Reconfigure" (curve model: options).
+RECONFIGURE_KEYS = [
+    CONF_OUTDOOR,
+    CONF_OUTDOOR_DAMPED,
+    *[k for k in CIRCUIT_KEYS if k != CONF_CURVE_MODEL],
+]
+ENERGY_KEYS = [
+    CONF_HEAT_HEATING,
+    CONF_ELEC_HEATING,
+    CONF_HEAT_DHW,
+    CONF_ELEC_DHW,
+    CONF_FLAG_ENTITIES,
+    CONF_COMPRESSOR,
+    CONF_SUN,
+    CONF_FUEL,
+    CONF_FUEL_FACTOR,
+    CONF_FUEL_EFFICIENCY,
+    CONF_SOURCE_TEMP,
+    CONF_POWER,
+    CONF_PRICE_SOURCE,
+    CONF_PRICE_ENTITY,
+    CONF_PRICE_FIXED,
+    CONF_FIXED_COSTS,
+    CONF_PV_SHARE,
+]
+
 TEMP_SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
 )
@@ -215,6 +252,20 @@ class _FlowBase:
         # Language-neutral marker; empty when there is nothing to show (an
         # empty line followed by "-" would be rendered as a heading).
         return ("\n\n🔎\n" + "\n".join(lines)) if lines else ""
+
+    def _check_statistics(self, keys: list[str]) -> dict[str, str]:
+        """Selected sensors must exist and have long-term statistics."""
+        errors: dict[str, str] = {}
+        for key in keys:
+            entity_id = self._data.get(key)
+            if not entity_id:
+                continue
+            state = self.hass.states.get(entity_id)
+            if state is None:
+                errors[key] = "unknown_entity"
+            elif not state.attributes.get("state_class"):
+                errors[key] = "no_statistics"
+        return errors
 
     def _clean(self, user_input: dict[str, Any], keys: list[str]) -> None:
         """Store input; drop optional fields that were cleared."""
@@ -374,7 +425,11 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             self._data[CONF_NAME] = user_input[CONF_NAME]
             self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_DATA_FROM])
-            return await self.async_step_circuit()
+            errors = self._check_statistics([CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
+            if not errors:
+                return await self.async_step_circuit()
+        else:
+            errors = {}
         schema = (
             vol.Schema({vol.Required(CONF_NAME, default="Heat Curve Advisor"): str})
             .extend(self._schema_general().schema)
@@ -385,6 +440,7 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=schema,
+            errors=errors,
             description_placeholders={"hints": self._hints([CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])},
         )
 
@@ -392,26 +448,24 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Step 2: heating circuit and curve model."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             self._clean(
                 user_input,
-                [
-                    CONF_HEAT_SOURCE,
-                    CONF_DESIGN_OUTDOOR,
-                    CONF_EMITTER,
-                    CONF_FLOW_TARGET,
-                    CONF_FLOW_ACTUAL,
-                    CONF_RETURN,
-                    CONF_MAX_FLOW,
-                    CONF_CURVE_MODEL,
-                ],
+                CIRCUIT_KEYS,
             )
-            if self._data[CONF_CURVE_MODEL] == "none":
-                return await self.async_step_energy()
-            return await self.async_step_curve()
+            errors = self._check_statistics([CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN])
+            if not errors:
+                # one entry per heating circuit
+                await self.async_set_unique_id(self._data[CONF_FLOW_TARGET])
+                self._abort_if_unique_id_configured()
+                if self._data[CONF_CURVE_MODEL] == "none":
+                    return await self.async_step_energy()
+                return await self.async_step_curve()
         return self.async_show_form(
             step_id="circuit",
             data_schema=self._schema_circuit(),
+            errors=errors,
             description_placeholders={
                 "hints": self._hints([CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN])
             },
@@ -426,35 +480,18 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
 
     async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 4: energy meters and status entities."""
-        keys = [
-            CONF_HEAT_HEATING,
-            CONF_ELEC_HEATING,
-            CONF_HEAT_DHW,
-            CONF_ADVICE,
-            CONF_COMPRESSOR,
-            CONF_ELEC_DHW,
-            CONF_SUN,
-            CONF_FLAG_ENTITIES,
-            CONF_COMPRESSOR,
-            CONF_SUN,
-            CONF_FUEL,
-            CONF_FUEL_FACTOR,
-            CONF_FUEL_EFFICIENCY,
-            CONF_SOURCE_TEMP,
-            CONF_POWER,
-            CONF_PRICE_SOURCE,
-            CONF_PRICE_ENTITY,
-            CONF_PRICE_FIXED,
-            CONF_FIXED_COSTS,
-            CONF_PV_SHARE,
-        ]
+        keys = ENERGY_KEYS
         if user_input is not None:
             self._clean(user_input, keys)
             return await self.async_step_rooms()
         return self.async_show_form(
             step_id="energy",
             data_schema=self._schema_energy(),
-            description_placeholders={"hints": self._hints(keys[:4])},
+            description_placeholders={
+                "hints": self._hints(
+                    [CONF_HEAT_HEATING, CONF_ELEC_HEATING, CONF_HEAT_DHW, CONF_ELEC_DHW]
+                )
+            },
         )
 
     async def async_step_rooms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -475,6 +512,34 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             step_id="room",
             data_schema=self._schema_room(entity_id),
             description_placeholders={"room": self._room_name(entity_id)},
+        )
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Change the core sensors of the heating circuit without removing the entry."""
+        entry = self._get_reconfigure_entry()
+        if not self._data:
+            self._data = {**entry.data, **entry.options}
+            self._init_suggestions()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            self._clean(user_input, RECONFIGURE_KEYS)
+            errors = self._check_statistics(
+                [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN]
+            )
+            if not errors:
+                if entry.options:
+                    return self.async_update_reload_and_abort(entry, options=self._data)
+                return self.async_update_reload_and_abort(entry, data=self._data)
+        general = self._schema_general().schema
+        circuit = {
+            k: v for k, v in self._schema_circuit().schema.items() if str(k) != CONF_CURVE_MODEL
+        }
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=vol.Schema({**general, **circuit}),
+            errors=errors,
         )
 
     @staticmethod
@@ -515,12 +580,16 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Outdoor temperature."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
-            return await self.async_step_init()
+            errors = self._check_statistics([CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
+            if not errors:
+                return await self.async_step_init()
         return self.async_show_form(
             step_id="general",
             data_schema=self._schema_general(),
+            errors=errors,
             description_placeholders={"hints": ""},
         )
 
@@ -528,26 +597,21 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Heating circuit."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             self._clean(
                 user_input,
-                [
-                    CONF_HEAT_SOURCE,
-                    CONF_DESIGN_OUTDOOR,
-                    CONF_EMITTER,
-                    CONF_FLOW_TARGET,
-                    CONF_FLOW_ACTUAL,
-                    CONF_RETURN,
-                    CONF_MAX_FLOW,
-                    CONF_CURVE_MODEL,
-                ],
+                CIRCUIT_KEYS,
             )
-            if self._data[CONF_CURVE_MODEL] != "none":
-                return await self.async_step_curve()
-            return await self.async_step_init()
+            errors = self._check_statistics([CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN])
+            if not errors:
+                if self._data[CONF_CURVE_MODEL] != "none":
+                    return await self.async_step_curve()
+                return await self.async_step_init()
         return self.async_show_form(
             step_id="circuit",
             data_schema=self._schema_circuit(),
+            errors=errors,
             description_placeholders={"hints": ""},
         )
 
@@ -563,28 +627,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         if user_input is not None:
             self._clean(
                 user_input,
-                [
-                    CONF_HEAT_HEATING,
-                    CONF_ELEC_HEATING,
-                    CONF_HEAT_DHW,
-                    CONF_ADVICE,
-                    CONF_COMPRESSOR,
-                    CONF_ELEC_DHW,
-                    CONF_SUN,
-                    CONF_FLAG_ENTITIES,
-                    CONF_COMPRESSOR,
-                    CONF_SUN,
-                    CONF_FUEL,
-                    CONF_FUEL_FACTOR,
-                    CONF_FUEL_EFFICIENCY,
-                    CONF_SOURCE_TEMP,
-                    CONF_POWER,
-                    CONF_PRICE_SOURCE,
-                    CONF_PRICE_ENTITY,
-                    CONF_PRICE_FIXED,
-                    CONF_FIXED_COSTS,
-                    CONF_PV_SHARE,
-                ],
+                ENERGY_KEYS,
             )
             return await self.async_step_init()
         return self.async_show_form(

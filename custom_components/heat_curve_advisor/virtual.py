@@ -56,6 +56,7 @@ class VirtualRoomManager:
         self.updated: datetime | None = None  # last report of a plausible room
         self.write_enabled = False
         self.last_written: float | None = None
+        self.last_call_ok = True
         self._stopped = True  # stop value already written / nothing written yet
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -137,13 +138,18 @@ class VirtualRoomManager:
         for cb in self._listeners:
             cb()
 
-    async def async_set_write(self, enabled: bool) -> None:
-        """Switch writing on/off; switching off writes the stop value."""
+    async def async_set_write(self, enabled: bool) -> bool:
+        """Switch writing on/off; switching off writes the stop value.
+
+        Returns False if a write to the controller failed.
+        """
         self.write_enabled = enabled
+        self.last_call_ok = True
         if enabled:
             await self._async_write()
         else:
             await self._async_write_stop()
+        return self.last_call_ok
 
     async def _async_call(self, value: float) -> bool:
         """Write one value; on failure raise a repair issue."""
@@ -157,6 +163,7 @@ class VirtualRoomManager:
                 blocking=True,
             )
         except Exception as err:  # any failure must become visible to the user
+            self.last_call_ok = False
             _LOGGER.warning("Writing %s to %s failed: %s", value, self.target, err)
             ir.async_create_issue(
                 self.hass,

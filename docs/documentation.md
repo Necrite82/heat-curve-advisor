@@ -1,0 +1,153 @@
+# Heat Curve Advisor – documentation
+
+🇩🇪 [Deutsche Fassung](dokumentation.md)
+
+The Heat Curve Advisor analyses how well the heating curve of your heating fits your house and recommends changes in your manufacturer's own terms. It only reads data that Home Assistant already records; by default it never changes anything on your heating.
+
+## Use cases
+
+- **Is my heating curve right?** Find out whether your rooms reach their targets at different outdoor temperatures and get a concrete recommendation ("offset +1", "design 55 → 57 °C") with reasons and the expected cost impact.
+- **Which room is the bottleneck?** See which room gets too cool first when it gets cold – and whether the curve or a single valve is the better lever.
+- **What does it cost?** Running costs now, today and per day, and what a change of the curve would cost or save.
+- **How efficient is my system?** Seasonal performance (heat pumps), seasonal efficiency and condensing check (boilers), flow/return spread, cycling.
+- **Before and after a change:** the advisor notices curve changes, waits until the rooms have settled and then evaluates the new setting.
+
+## Supported devices
+
+Any weather-compensated heating whose values reach Home Assistant – vendor-independent. You only pick entities; suggestions are made for common systems such as EMS-ESP (Bosch/Buderus), HeishaMon (Panasonic) and generic names.
+
+| Heat source | Notes |
+|---|---|
+| Air source heat pump | default |
+| Ground source heat pump | optional brine temperature for own cost per K |
+| Gas/oil condensing boiler | fuel meter (m³, l, kg or kWh) optional; condensing check |
+| Gas/oil boiler without condensing | fuel meter optional |
+| Pellet/wood boiler | fuel meter optional |
+| District heating | return temperature check |
+
+Heating curve models: Bosch/Buderus (design, foot point, offset), Viessmann (slope, level), Vaillant (approximation), two-point curves, or none. Hybrid systems: choose the main heat source for now.
+
+## Requirements
+
+- Home Assistant 2026.11 or newer.
+- Sensors with **long-term statistics** (`state_class`): outdoor temperature, flow target temperature, room temperatures. The setup refuses sensors without statistics.
+- Recommended: heat and electricity meters (kWh) for heating; for heat pumps also for hot water.
+- At least a few days of data. The building model and efficiency figures use the days already recorded; curve and rooms use data after the last curve change.
+
+## Installation
+
+1. Marketplace → ⋮ → *Custom repositories* → add `https://github.com/Necrite82/heat-curve-advisor`, type *Integration*.
+2. Install **Heat Curve Advisor** and restart Home Assistant.
+3. *Settings → Devices & services → Add integration → Heat Curve Advisor*.
+
+### Setup parameters
+
+| Step | Field | Meaning |
+|---|---|---|
+| 1 | Name | Name of the entry (one entry per heating circuit). |
+| 1 | Outdoor temperature (damped optional) | Sensor used by your controller; the damped value is preferred if available. |
+| 1 | Use data from (optional) | Older data is ignored for curve and rooms, e.g. before a night set-back was switched off. |
+| 2 | Heat source, emitters | Decides efficiency figures, cost rules of thumb, usual spread and hints. |
+| 2 | Design outdoor temperature | Coldest outdoor temperature the house is designed for (heat load report). |
+| 2 | Flow target / flow / return | Flow target is required; flow and return enable spread and return checks. |
+| 2 | Max. flow temperature | Upper limit of your system; recommendations never exceed it. |
+| 2 | Heating curve type | Model used to translate recommendations into your controller's terms. |
+| 3 | Curve parameters | Current values; optionally the entities that hold them (changes are then detected automatically). |
+| 4 | Energy and status | Heat/electricity meters, status entities that disturb the analysis (hot water, defrost …), compressor/burner on/off, sun sensor, fuel meter, price source, fixed costs, PV share. |
+| 5 | Rooms | Room temperature sensors of heated rooms, each with target, weight and "extra heat" (e.g. wood stove). |
+
+## Configuration (after setup)
+
+Everything can be changed on the sidebar page **Heat Curve Advisor → Settings** (admins) or under *Settings → Devices & services → Heat Curve Advisor → Configure*. **Reconfigure** (⋮ menu) reassigns the main sensors without touching anything else.
+
+| Area | Options |
+|---|---|
+| General | outdoor sensors, use data from |
+| Heating circuit | heat source, emitters, design outdoor temperature, flow/return sensors, max. flow |
+| Heating curve | model, parameters, parameter entities |
+| Energy & costs | meters, status entities, compressor/burner, sun, fuel meter and factor, seasonal efficiency, brine temperature, current power, **price source** (as in the Energy dashboard, own entity, fixed value, none), **fixed costs per month**, **PV/battery free** |
+| Rooms | sensors, target, weight, extra heat |
+| Analysis | analysed days, night hours, ignore room values above, advice under Repairs on/off |
+| Virtual room sensor | rooms, writing to the controller (opt-in with risk acceptance), target entity, stop value |
+| Original settings | view, renew (with confirmation), restore and undo restore (preview + confirmation) |
+
+## Data updates
+
+- The analysis runs once per hour (shortly after each full hour) on Home Assistant's hourly long-term statistics. The button **Recalculate now** runs it immediately.
+- Costs are booked per **finished hour** with the price valid in that hour and stored; a later price or supplier change never changes the past.
+- The sidebar page refreshes every 5 minutes; live values (now, room temperatures) update immediately.
+
+## Entities
+
+| Entity | Description |
+|---|---|
+| Heat loss (kW/K), heating limit, heat load at −10/−15/−20 °C | Building model (−15/−20 disabled by default) |
+| Curve slope, flow at 0 °C, max. flow reached at | Measured heating curve |
+| Bottleneck room | Room with the largest shortfall when it gets cold |
+| Recommendation | `ok`, `change`, `room_level`, `observing`, `insufficient_data`; attributes with old/new parameters, cost impact, reasons, rooms too cool/warm |
+| COP at 0 °C, seasonal efficiency, spread, hot water share, starts per day, hours with low return | Efficiency (only those that fit the heat source are created) |
+| Heating costs today, energy today | Costs and energy of the finished hours today |
+| Original settings saved, data hours | Diagnostics |
+| Virtual room temperature | Only if configured |
+| Buttons: I changed the heating curve, recalculate now | |
+| Switch: write virtual room temperature | Only if writing was enabled |
+| Long-term statistic `heat_curve_advisor:costs_<entry>` | Cumulative costs, usable in statistics graphs |
+
+## Examples
+
+Notify when a new recommendation is available:
+
+```yaml
+automation:
+  - alias: "Heating curve: new recommendation"
+    triggers:
+      - trigger: state
+        entity_id: sensor.heat_curve_advisor_recommendation
+        to: "change"
+    actions:
+      - action: notify.notify
+        data:
+          message: >
+            Heat Curve Advisor: {{ state_attr('sensor.heat_curve_advisor_recommendation', 'parameters_old') }}
+            → {{ state_attr('sensor.heat_curve_advisor_recommendation', 'parameters_new') }}
+```
+
+Daily heating costs in a statistics graph card:
+
+```yaml
+type: statistics-graph
+entities:
+  - heat_curve_advisor:costs_<entry_id>
+stat_types: [change]
+period: day
+```
+
+## Known limitations
+
+- Recommendations are only as good as the room sensors: sensors near heat sources, in the sun or next to a wood stove distort the result (mark such rooms as "extra heat").
+- With nights at similar outdoor temperatures only a parallel shift can be judged; steeper/flatter needs colder nights.
+- Hybrid systems (heat pump + boiler) are not evaluated separately yet.
+- Costs start when a price is set; earlier days are not calculated backwards. Fixed costs are shown separately and are not part of what-if estimates.
+- Writing the virtual room temperature changes your heating; it is opt-in and at your own risk.
+- One entry per heating circuit; several circuits need several entries.
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| "Not enough data" for days | Check the learning view: it names what is missing (hours after a change, night hours per room, curve data). Sensors need long-term statistics. |
+| Repair "no statistics" | The sensor has no `state_class`. Choose another sensor or add the state class. |
+| Room shows "not analysed yet" | Fewer than 24 night hours (23–6) for this room so far, or values above the "ignore above" limit. |
+| No costs | Choose a price source in the settings; with "as in the Energy dashboard" a grid price must be set there. |
+| Hint "spread low" although everything is fine | The usual band depends on heat source and emitters – check both settings. Single hints can be ignored under Repairs. |
+| Sidebar page empty after an update | Reload the page or close and reopen the app. |
+| Repair "write failed" (virtual sensor) | The controller entity was not reachable; automatic mode keeps trying, the switch stops it. |
+
+Diagnostics: *Settings → Devices & services → Heat Curve Advisor → ⋮ → Download diagnostics* (anonymised).
+
+## Removal
+
+1. Sidebar page → **Settings → 9 · Remove the integration** (or ⋮ *Configure → Remove the integration …*): choose to restore the settings from before installation (preview + confirmation) or keep the current ones. Automatic mode is switched off first.
+2. *Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete*.
+3. On deletion the original settings are saved as `heat_curve_advisor_backup_<date>.json` in the configuration folder and listed in a notification. Deleting itself writes nothing new to the heating (only if automatic mode is still on, its stop value is written once).
+4. Optional: remove the repository in the Marketplace. The cost statistic can be deleted under *Developer tools → Statistics*.

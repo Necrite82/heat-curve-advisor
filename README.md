@@ -26,6 +26,10 @@ A Home Assistant custom integration that analyses how well the **heating curve o
 - Frost preview from weather forecast
 - Interactive sidebar panel with "what if" curve sliders
 
+**Documentation:** [docs/documentation.md](docs/documentation.md) – setup and settings, data updates, entities, examples, known limitations, troubleshooting, removal.
+
+**Quality:** the integration follows Home Assistant's [Integration Quality Scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/) up to Gold – status per rule in [quality_scale.yaml](custom_components/heat_curve_advisor/quality_scale.yaml).
+
 See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
 
 ## Installation (beta)

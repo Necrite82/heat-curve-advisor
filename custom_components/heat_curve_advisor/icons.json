@@ -1,0 +1,69 @@
+{
+  "entity": {
+    "sensor": {
+      "heat_loss": {
+        "default": "mdi:home-thermometer-outline"
+      },
+      "curve_slope": {
+        "default": "mdi:chart-line"
+      },
+      "bottleneck_room": {
+        "default": "mdi:home-alert-outline"
+      },
+      "recommendation": {
+        "default": "mdi:lightbulb-on-outline",
+        "state": {
+          "ok": "mdi:check-circle-outline",
+          "change": "mdi:tune-variant",
+          "room_level": "mdi:radiator",
+          "observing": "mdi:eye-outline",
+          "insufficient_data": "mdi:database-clock-outline"
+        }
+      },
+      "data_hours": {
+        "default": "mdi:database-outline"
+      },
+      "cop_at_0": {
+        "default": "mdi:heat-pump-outline"
+      },
+      "seasonal_efficiency": {
+        "default": "mdi:fire"
+      },
+      "return_below_limit": {
+        "default": "mdi:thermometer-low"
+      },
+      "dhw_share": {
+        "default": "mdi:water-boiler"
+      },
+      "starts_per_day": {
+        "default": "mdi:restart"
+      },
+      "energy_today": {
+        "default": "mdi:lightning-bolt"
+      },
+      "baseline": {
+        "default": "mdi:content-save-outline"
+      },
+      "virtual_room_temperature": {
+        "default": "mdi:home-thermometer"
+      }
+    },
+    "button": {
+      "curve_changed": {
+        "default": "mdi:chart-bell-curve-cumulative"
+      },
+      "recalculate": {
+        "default": "mdi:refresh"
+      }
+    },
+    "switch": {
+      "virtual_write": {
+        "default": "mdi:pencil-lock",
+        "state": {
+          "on": "mdi:pencil",
+          "off": "mdi:pencil-off"
+        }
+      }
+    }
+  }
+}

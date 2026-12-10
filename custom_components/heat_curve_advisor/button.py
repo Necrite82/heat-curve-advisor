@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
 from .entity import HeatCurveEntity
+
+# One press at a time.
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
@@ -23,6 +27,8 @@ async def async_setup_entry(
 class CurveChangedButton(HeatCurveEntity, ButtonEntity):
     """Button "I changed the heating curve": starts a new observation period."""
 
+    _attr_entity_category = EntityCategory.CONFIG
+
     def __init__(self, coordinator: HeatCurveCoordinator) -> None:
         super().__init__(coordinator, "curve_changed")
 
@@ -33,6 +39,8 @@ class CurveChangedButton(HeatCurveEntity, ButtonEntity):
 
 class RecalculateButton(HeatCurveEntity, ButtonEntity):
     """Run the analysis now."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
 
     def __init__(self, coordinator: HeatCurveCoordinator) -> None:
         super().__init__(coordinator, "recalculate")

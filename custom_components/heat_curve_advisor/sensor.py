@@ -24,6 +24,9 @@ from .const import CONF_HEAT_SOURCE
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
 from .entity import HeatCurveEntity
 
+# Values come from the coordinator; no requests per entity.
+PARALLEL_UPDATES = 0
+
 
 @dataclass(frozen=True, kw_only=True)
 class HeatCurveSensorDescription(SensorEntityDescription):
@@ -155,6 +158,7 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
     ),
     HeatCurveSensorDescription(
         key="heat_load_minus_15",
+        entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.POWER,
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         suggested_display_precision=1,
@@ -162,6 +166,7 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
     ),
     HeatCurveSensorDescription(
         key="heat_load_minus_20",
+        entity_registry_enabled_default=False,
         device_class=SensorDeviceClass.POWER,
         native_unit_of_measurement=UnitOfPower.KILO_WATT,
         suggested_display_precision=1,

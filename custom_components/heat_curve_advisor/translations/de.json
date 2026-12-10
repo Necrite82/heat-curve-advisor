@@ -143,7 +143,41 @@
           "target": "Die Temperatur, die du in diesem Raum möchtest. „Zu kalt“ wird daran gemessen.",
           "weight": "Wie wichtig der Raum ist: 0 = nur anzeigen, 1 = normal, 2–3 = wichtiger (z. B. Wohnzimmer)."
         }
+      },
+      "reconfigure": {
+        "title": "Sensoren neu zuordnen",
+        "description": "Hier ordnest du die wichtigsten Sensoren neu zu, z. B. nach dem Tausch eines Fühlers oder wenn sich Entitäten umbenannt haben. Alle anderen Einstellungen bleiben erhalten.",
+        "data": {
+          "outdoor": "Außentemperatur",
+          "outdoor_damped": "Gedämpfte Außentemperatur (optional)",
+          "emitter": "Wärmeübergabe",
+          "flow_target": "Vorlauftemperatur Soll",
+          "flow_actual": "Vorlauftemperatur Ist (optional)",
+          "return_temp": "Rücklauftemperatur (optional)",
+          "max_flow": "Maximale Vorlauftemperatur",
+          "heat_source": "Wärmeerzeuger",
+          "design_outdoor": "Norm-Außentemperatur"
+        },
+        "data_description": {
+          "outdoor_damped": "Viele Regler mitteln die Außentemperatur über Stunden („gedämpft“). Gibt es den Wert bei dir, wähle ihn – die Heizkurve wird damit berechnet.",
+          "outdoor": "Die Außentemperatur, mit der deine Wärmepumpe regelt (meist ihr eigener Außenfühler). Braucht Langzeitstatistik.",
+          "emitter": "Womit deine Räume beheizt werden. Fußbodenheizung reagiert träge; der Assistent wartet dann länger und schlägt kleinere Schritte vor.",
+          "flow_target": "Die Vorlauftemperatur, die der Regler anfordert („Soll“, „berechnet“), nicht die gemessene.",
+          "flow_actual": "Gemessene Vorlauftemperatur. Optional, für Prüfungen.",
+          "return_temp": "Gemessene Rücklauftemperatur. Optional, für die Spreizung.",
+          "max_flow": "Die am Regler eingestellte maximale Vorlauftemperatur. Empfehlungen gehen nie darüber.",
+          "heat_source": "Was erzeugt die Wärme? Davon hängen Effizienz-Werte, Kosten je Grad Vorlauf und die Hinweise ab. Hybrid-Anlagen (Wärmepumpe + Kessel): vorerst den Haupterzeuger wählen.",
+          "design_outdoor": "Die kälteste Außentemperatur, für die das Haus ausgelegt ist (z. B. −10 °C in vielen Teilen Deutschlands, −14 °C in kalten Lagen). Steht oft im Heizlast-Bericht. Wird für den Hinweis „max. Vorlauf zu früh erreicht“ und die Frost-Bewertung der Räume genutzt."
+        }
       }
+    },
+    "error": {
+      "no_statistics": "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt). Ohne Statistik kann nichts ausgewertet werden – wähle einen Sensor mit Statistik oder ergänze die state_class.",
+      "unknown_entity": "Diese Entität gibt es nicht (mehr)."
+    },
+    "abort": {
+      "already_configured": "Für diesen Heizkreis (dieses Vorlauf-Soll) gibt es schon einen Heizkurven-Assistenten.",
+      "reconfigure_successful": "Gespeichert. Die Integration wurde neu geladen."
     }
   },
   "options": {
@@ -375,7 +409,9 @@
     "error": {
       "accept_required": "Bitte bestätige den Warnhinweis, um das Schreiben einzuschalten.",
       "target_required": "Bitte wähle die Ziel-Entität.",
-      "confirm_required": "Bitte erst bestätigen."
+      "confirm_required": "Bitte erst bestätigen.",
+      "no_statistics": "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt). Ohne Statistik kann nichts ausgewertet werden – wähle einen Sensor mit Statistik oder ergänze die state_class.",
+      "unknown_entity": "Diese Entität gibt es nicht (mehr)."
     },
     "abort": {
       "not_loaded": "Die Integration ist nicht geladen.",
@@ -552,6 +588,11 @@
     "advice_district_return_high": {
       "title": "Fernwärme-Rücklauf meist über {limit} °C",
       "description": "{title}: In {share} % der Heizstunden lag der Rücklauf über {limit} °C (Mittel {median} °C). Viele Fernwärme-Versorger verlangen einen niedrigen Rücklauf; prüfe deine Technischen Anschlussbedingungen. Eine niedrigere Heizkurve oder ein hydraulischer Abgleich hilft meist. Nur ein Hinweis – es wird nichts verändert."
+    }
+  },
+  "exceptions": {
+    "write_failed": {
+      "message": "Der Wert konnte nicht in {entity} geschrieben werden. Prüfe, ob die Heizungsregelung erreichbar ist – Details stehen unter Reparaturen."
     }
   }
 }

@@ -8,13 +8,18 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import STATE_OFF
+from homeassistant.const import STATE_OFF, EntityCategory
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
+from .const import DOMAIN
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
 from .entity import HeatCurveEntity
+
+# Writes go to one heating controller: one at a time.
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
@@ -30,6 +35,8 @@ async def async_setup_entry(
 
 class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):
     """Write virtual room temperature to the heating controller."""
+
+    _attr_entity_category = EntityCategory.CONFIG
 
     def __init__(self, coordinator: HeatCurveCoordinator) -> None:
         super().__init__(coordinator, "virtual_write")
@@ -48,10 +55,21 @@ class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Start writing."""
-        await self._manager.async_set_write(True)
+        ok = await self._manager.async_set_write(True)
         self.async_write_ha_state()
+        self._raise_if_failed(ok)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Stop writing immediately (writes the stop value if configured)."""
-        await self._manager.async_set_write(False)
+        ok = await self._manager.async_set_write(False)
         self.async_write_ha_state()
+        self._raise_if_failed(ok)
+
+    def _raise_if_failed(self, ok: bool) -> None:
+        """A failed write is shown to the user (and kept as a repair issue)."""
+        if not ok:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="write_failed",
+                translation_placeholders={"entity": str(self._manager.target)},
+            )
