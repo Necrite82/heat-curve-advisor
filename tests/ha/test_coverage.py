@@ -617,3 +617,45 @@ def test_removal_message_variants() -> None:
             hass, entry, None, None, {"active": True, "target": "number.remote", "stop_written": -1}
         )
         assert "-1" in text
+
+
+async def test_websocket_unknown_entry_and_stop_automatic(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    """Every page command answers not_found for an unknown entry; stop switches writing off."""
+    _states(hass)
+    hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
+    async_mock_service(hass, "number", "set_value")
+    options = {
+        **CONFIG,
+        "virtual_rooms": ["sensor.room_1", "sensor.room_2"],
+        "virtual_write": True,
+        "virtual_accept_risk": True,
+        "virtual_target": "number.remote_temp",
+        "virtual_stop_value": -1,
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    commands = [
+        {"type": "heat_curve_advisor/config"},
+        {"type": "heat_curve_advisor/update", "config": {}},
+        {"type": "heat_curve_advisor/restore_preview"},
+        {"type": "heat_curve_advisor/restore_apply", "actions": []},
+        {"type": "heat_curve_advisor/stop_automatic"},
+    ]
+    for i, cmd in enumerate(commands, start=1):
+        await client.send_json({"id": i, "entry_id": "nope", **cmd})
+        msg = await client.receive_json()
+        assert msg["success"] is False
+        assert msg["error"]["code"] == "not_found"
+
+    await client.send_json(
+        {"id": 10, "type": "heat_curve_advisor/stop_automatic", "entry_id": entry.entry_id}
+    )
+    assert (await client.receive_json())["result"] == {"stopped": True}
+    await hass.async_block_till_done()
+    assert entry.options["virtual_write"] is False
+    assert await hass.config_entries.async_unload(entry.entry_id)
