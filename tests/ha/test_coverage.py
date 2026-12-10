@@ -19,14 +19,13 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry, async_
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
+from test_integration import CONFIG, ENERGY, TEMP, _states
 
 from custom_components.heat_curve_advisor import _removal_message
 from custom_components.heat_curve_advisor.const import DOMAIN
 from custom_components.heat_curve_advisor.coordinator import on_fractions
 from custom_components.heat_curve_advisor.costs import energy_dashboard_prices
 from custom_components.heat_curve_advisor.settings import validate
-
-from .test_integration import CONFIG, ENERGY, TEMP, _states
 
 POWER = {"device_class": "power", "unit_of_measurement": "W", "state_class": "measurement"}
 FULL = {
