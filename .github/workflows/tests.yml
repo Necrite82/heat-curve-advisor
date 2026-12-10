@@ -26,5 +26,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install pytest-homeassistant-custom-component
-      - run: pytest tests/ha -q -p pytest_homeassistant_custom_component
+      - run: pip install pytest-homeassistant-custom-component pytest-cov
+      # Coverage over both test suites (quality scale: test-coverage > 95 %)
+      - run: >-
+          pytest tests/core tests/ha -q -p pytest_homeassistant_custom_component
+          --cov=custom_components/heat_curve_advisor --cov-report=term-missing
