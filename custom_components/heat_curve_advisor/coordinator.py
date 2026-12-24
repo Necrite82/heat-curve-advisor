@@ -295,7 +295,9 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             await self._async_save()
         wanted = self.settings_entities()
         snapshot = capture(self._states(wanted))
-        params = {k: v for k, v in self.current_params.items() if k not in self._unread}
+        # Renewed on request: the values of this moment, as for the entities.
+        current = self._read_params() if force else self.current_params
+        params = {k: v for k, v in current.items() if k not in self._unread}
         if not force:
             # An automation may be boosting right now: the original settings are
             # the values that applied before.
@@ -335,11 +337,12 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         return actions, dict(sorted(skipped.items()))
 
     async def async_restore(
-        self, actions: list[RestoreAction]
+        self, actions: list[RestoreAction], undo: bool = False
     ) -> tuple[list[RestoreAction], dict[str, str], dict[str, str]]:
         """Write exactly the previewed actions. Only after explicit confirmation.
 
-        An entity whose value changed since the preview is skipped.
+        An entity whose value changed since the preview is skipped. `undo`:
+        these actions bring back the values from before the last restore.
         """
         ids = {a.entity_id for a in actions}
         actions, skipped = still_as_previewed(actions, self._states(ids))
@@ -372,13 +375,23 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 done.append(action)
             except Exception as err:  # report every failure to the user, never abort
                 failed[action.entity_id] = str(err)
-        if failed and before:
-            # Not written: what an undo should bring back is still the old entry.
-            if done:
-                old = before.get("entities", {})
-                self.pre_restore["entities"].update({k: old[k] for k in failed if k in old})
-            else:
+        old = before.get("entities", {})
+        if undo and done and (failed or skipped):
+            # Not finished: only what is still to be undone, so that trying
+            # again does not bring the restored values back.
+            written = {a.entity_id for a in done}
+            self.pre_restore = {
+                **before,
+                "entities": {k: v for k, v in old.items() if k not in written},
+            }
+            await self._async_save()
+        elif failed and before:
+            # Not written: what an undo should bring back is still the old
+            # entry - if it belongs to this restore and not to one long ago.
+            if not done:
                 self.pre_restore = before
+            elif recent:
+                self.pre_restore["entities"].update({k: old[k] for k in failed if k in old})
             await self._async_save()
         curve = set(self.conf.get(CONF_CURVE_ENTITIES, {}).values())
         if curve & {a.entity_id for a in done}:

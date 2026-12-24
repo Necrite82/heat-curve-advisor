@@ -30,6 +30,7 @@ import asyncio
 from collections.abc import Callable
 from datetime import datetime, timedelta
 import logging
+import math
 from typing import Any
 
 from homeassistant.const import (
@@ -78,6 +79,15 @@ def virtual_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.virtual", atomic_writes=True)
 
 
+def _number(state: State | None) -> float | None:
+    """Finite number shown by an entity."""
+    try:
+        value = float(state.state)  # type: ignore[union-attr]
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
 class VirtualRoomManager:
     """Keeps the virtual room temperature current."""
 
@@ -110,7 +120,8 @@ class VirtualRoomManager:
         self.enabled_stored: bool | None = stored.get("enabled")
         # {"target", "registry_id", "stop_value"} while the controller holds a
         # value of ours; "kept" is that value once writing stopped without a
-        # stop value (nothing more to do unless one is configured later).
+        # stop value (nothing more to do unless one is configured later), and
+        # "shown" what the controller displayed then (rounded, limited or late).
         self.active: dict[str, Any] | None = stored.get("active")
         # The same for earlier targets that could not be released yet.
         self.owed: list[dict[str, Any]] = stored.get("owed", [])
@@ -292,6 +303,7 @@ class VirtualRoomManager:
                 else state.state,
                 "stop_value": stop_value,
                 "stop_written": stop_value if ok else None,
+                "kept": self.kept_value(),
             }
         return result
 
@@ -443,7 +455,7 @@ class VirtualRoomManager:
             await self._async_save()
         elif self.active["stop_value"] != self.stop_value or "kept" in self.active:
             self.active = {
-                **{k: v for k, v in self.active.items() if k != "kept"},
+                **{k: v for k, v in self.active.items() if k not in ("kept", "shown")},
                 "stop_value": self.stop_value,
             }
             await self._async_save()
@@ -473,8 +485,9 @@ class VirtualRoomManager:
         elif (stop_value := self._stop_value_of(self.active)) is None:
             if "kept" not in self.active:
                 state = self.hass.states.get(self.active["target"])
-                kept = self.last_written if state is None else state.state
-                self.active = {**self.active, "kept": kept}
+                shown = _number(state)
+                kept = shown if self.last_written is None else self.last_written
+                self.active = {**self.active, "kept": kept, "shown": shown}
                 self.last_written = None
                 await self._async_save()
             self._clear_failure()
@@ -502,12 +515,20 @@ class VirtualRoomManager:
     def _changed_since(self, held: dict[str, Any]) -> bool:
         """The target no longer shows the value kept since writing stopped."""
         state = self.hass.states.get(held["target"])
-        if held.get("kept") is None or state is None:
-            return False
-        try:
-            return abs(float(state.state) - float(held["kept"])) > 0.05
-        except (TypeError, ValueError):
+        ours = [v for v in (held.get("kept"), held.get("shown")) if v is not None]
+        if not ours or _number(state) is None:
             return False  # unavailable: decided once it is back
+        return not any(self._holds(state, value) for value in ours)
+
+    def kept_value(self) -> dict[str, Any] | None:
+        """Target that still shows our last value because no stop value is set."""
+        for held in self.held:
+            if "kept" not in held or self._changed_since(held):
+                continue
+            shown = _number(self.hass.states.get(held["target"]))
+            value = held["kept"] if shown is None else shown
+            return {"target": held["target"], "value": value}
+        return None
 
     async def _async_release_owed(self) -> bool:
         """Write the stop value to earlier targets (lock held)."""

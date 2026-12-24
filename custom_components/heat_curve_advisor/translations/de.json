@@ -429,7 +429,7 @@
       },
       "restore_result": {
         "title": "Wiederherstellung abgeschlossen",
-        "description": "Geschrieben:\n{done}\n\nNicht geschrieben:\n{problems}\n\nEine Beobachtungsphase wurde gestartet."
+        "description": "Geschrieben:\n{done}\n\nNicht geschrieben:\n{problems}\n\n{observing}"
       },
       "undo_restore": {
         "title": "Letzte Wiederherstellung rückgängig",

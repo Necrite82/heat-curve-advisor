@@ -77,19 +77,27 @@ def analyse_building(
     fit = _fit([(d, d.heat_heating) for d in days])
     estimated = fit is None or _quality(fit) == "poor"
     if estimated:
-        metered_dhw = any(d.heat_dhw is not None for d in days)
         heats = [
             d.heat_heating
             if d.heat_heating is not None
-            else None  # hot water of this day unknown
-            if source in FUEL_SOURCES and metered_dhw and d.heat_dhw is None
             else _estimated_heat(d, source, fuel_efficiency)
             for d in days
         ]
         if all(h == d.heat_heating for h, d in zip(heats, days, strict=True)):
             estimated = False  # nothing to estimate from
         else:
-            fit = _fit(list(zip(days, heats, strict=True)))
+            fit = None
+            if source in FUEL_SOURCES and any(d.heat_dhw is not None for d in days):
+                # Days without a hot water value would mix in unknown hot
+                # water - unless the meter is too new to do without them.
+                fit = _fit(
+                    [
+                        (d, None if d.heat_heating is None and d.heat_dhw is None else h)
+                        for d, h in zip(days, heats, strict=True)
+                    ]
+                )
+            if fit is None or _quality(fit) == "poor":
+                fit = _fit(list(zip(days, heats, strict=True)))
     if fit is None:
         return None
     limit = fit.solve_x(0.0)

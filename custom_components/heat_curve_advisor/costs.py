@@ -494,20 +494,25 @@ class CostTracker:
         self.meter_unit = "kWh"
         if source in FUEL_SOURCES and meter_unit not in ENERGY_UNITS:
             self.meter_unit = meter_unit
-        if self.price_log and not (len(tariffs) == 1 and tariffs[0]["number"] is not None):
-            self.fixed_until = self.fixed_until or floor_hour(now).isoformat()
+        fixed = len(tariffs) == 1 and tariffs[0]["number"] is not None
+        if self.price_log and not fixed and self.fixed_until is None:
+            self.fixed_until = floor_hour(now).isoformat()
+            await self._async_save()  # the lines below may return without saving
         units = [self._tariff_unit(t) for t in tariffs]
         price_entities = [t["entity"] for t in tariffs if t["entity"]]
         self._report_units(tariffs)
         seen = dict(self.price_seen)
+        if units and units[0] is not None:
+            self.price_factor = units[0][0]  # also for the live price while waiting
         if self._missing_price(price_entities, now) or not tariffs:
             return
         if any(u is None for u in units):
             return  # a price entity is not loaded yet or is no price per kWh/unit
-        self.price_factor, per_energy = units[0]  # type: ignore[misc]
-        # Prices per kWh and per m³ cannot be mixed: those like the first one.
-        same = [i for i, u in enumerate(units) if u[1] == per_energy]  # type: ignore[index]
-        tariffs, units = [tariffs[i] for i in same], [units[i] for i in same]
+        per_energy = units[0][1]  # type: ignore[index]
+        if self.meter_unit != "kWh":
+            # Prices per kWh and per m³ cannot be mixed: those like the first one.
+            same = [i for i, u in enumerate(units) if u[1] == per_energy]  # type: ignore[index]
+            tariffs, units = [tariffs[i] for i in same], [units[i] for i in same]
         for tariff, unit in zip(tariffs, units, strict=True):
             if tariff["number"] is not None:
                 tariff["number"] *= unit[0]  # type: ignore[index]
@@ -626,9 +631,12 @@ class CostTracker:
         # by hours: a rolling week touches 8 calendar days
         days = len(week) / 24 if len(week) >= 24 else None
         fixed = conf.get(CONF_FIXED_COSTS)
+        priced = self.source != "none" and self.price_now is not None
+        metered = bool(self._own_meters(conf))
         return {
-            "configured": self.source != "none"
-            and (self.price_now is not None or bool(self.hours)),
+            "configured": (priced and metered) or (self.source != "none" and bool(self.hours)),
+            # A price, but nothing to multiply it with: say so instead of 0.00.
+            "no_meter": priced and not metered and not self.hours,
             "source": self.source,
             "price_entity": self.price_entity,
             "price_factor": self.price_factor,

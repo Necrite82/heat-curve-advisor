@@ -94,7 +94,8 @@ const TXT = {
     perMonth: "≈ {m}/Monat",
     kosten: "Energie & Kosten", now2: "Jetzt", today: "Heute", costToday: "Kosten heute", avgPrice: "Ø Preis 7 Tage",
     nowSub: "{p}/h", gridShare: "Netzanteil zuletzt {g} %", gridRest: " · Rest PV/Akku", heatDhw: "Heizen {h} · Warmwasser {w}", until: "bis {t} Uhr",
-    fixedPerDay: "+ {f} feste Kosten/Tag", perKwh: "je kWh nach PV/Akku-Anteil", noPrice: "Für Kosten in den Einstellungen einen Preis wählen.",
+    fixedPerDay: "+ {f} feste Kosten/Tag", perKwh: "je kWh nach PV/Akku-Anteil", noPrice: "Für Kosten in den Einstellungen einen Preis wählen.", noMeter: "Für Kosten in den Einstellungen auch den Energiezähler der Heizung auswählen.",
+    curveUnread: "Eine Entität der Heizkurve liefert gerade keinen Wert. Deshalb hier nur die gewünschte Änderung, ohne konkrete Einstellwerte.",
     costsFrom: "Kosten werden seit {d} stündlich festgeschrieben – ein späterer Preiswechsel ändert sie nicht.",
     reset: "Zurücksetzen",
     noModel: "Für die Regler die Heizkurven-Art in den Einstellungen der Integration wählen.",
@@ -205,7 +206,8 @@ const TXT = {
     perMonth: "≈ {m}/month",
     kosten: "Energy & costs", now2: "Now", today: "Today", costToday: "Costs today", avgPrice: "Avg. price 7 days",
     nowSub: "{p}/h", gridShare: "Grid share lately {g} %", gridRest: " · rest PV/battery", heatDhw: "Heating {h} · hot water {w}", until: "until {t}",
-    fixedPerDay: "+ {f} fixed costs/day", perKwh: "per kWh after PV/battery share", noPrice: "Choose a price in the settings to see costs.",
+    fixedPerDay: "+ {f} fixed costs/day", perKwh: "per kWh after PV/battery share", noPrice: "Choose a price in the settings to see costs.", noMeter: "To see costs, also choose the energy meter of your heating in the settings.",
+    curveUnread: "An entity of the heating curve delivers no value at the moment. So this only shows the wanted change, without values to set.",
     costsFrom: "Costs are booked hourly since {d} – a later price change does not alter them.",
     reset: "Reset",
     noModel: "Choose the heating curve type in the integration's settings to use the sliders.",
@@ -497,11 +499,14 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(r.reasons?.includes("pending_change") ? t.pendingText : t.observingText)}</p>`;
     if (r.status === "flow_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.flowLimit)}</h2><p>${esc(t.flowLimitText)}</p>${dist}`;
     if (r.status === "param_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.paramLimit)}</h2><p>${esc(t.paramLimitText)}</p>${dist}`;
-    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(!uneven && r.reasons?.includes("below_step") ? t.okStep : t.ok)}</h2><p>${esc(uneven ? t.okTextDist : r.reasons?.includes("below_step") ? t.okTextStep : t.okText)}</p>${dist}`;
+    const noStep = r.reasons?.includes("below_step"); // the average is off, but no step helps
+    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(noStep ? t.okStep : t.ok)}</h2><p>${esc(noStep ? t.okTextStep : uneven ? t.okTextDist : t.okText)}</p>${dist}`;
     if (r.status === "room_level" && r.reasons?.includes("warm_rooms")) return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomWarmTitle)}</h2><p>${esc(fill(t.roomWarmText, { r: (r.warm_rooms?.length ? r.warm_rooms : [r.room]).join(", ") }))}</p>${dist}`;
     if (r.status === "room_level") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomLevel)}</h2><p>${esc(fill(t.roomText, { r: r.room }))}</p>${dist}`;
     const keys = Object.keys(e.curve.params || {}).filter((k) => (e.curve.free || []).some((f) => f.key === k));
-    const rows = keys.map((k) => {
+    // No values to set: a curve entity delivers none, only the wanted change is known.
+    const unread = e.curve.model && !Object.keys(r.params_new || {}).length;
+    const rows = unread ? "" : keys.map((k) => {
       const o = r.params_old?.[k], n = r.params_new?.[k];
       const d = this._digits(e, k);
       return `<span class="k">${esc(pname(k))}</span><span class="v">${n != null ? `<s>${this.num(o, d)}</s>${this.num(n, d)}` : `${this.num(e.curve.params[k], d)} <span class="mute">(${esc(t.stays)})</span>`}</span>`;
@@ -510,7 +515,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const typed = (e.curve.typed || []).some((k) => k in (r.params_new || {}));
     return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t[r.kind] || t.rec)}</h2>
       <p>${esc({ too_warm: t.tooWarm, too_cold: t.tooCold, mixed: t.mixed }[r.reasons?.[0]] || "")}</p>
-      ${rows ? `<div class="set">${rows}</div>` : ""}
+      ${rows ? `<div class="set">${rows}</div>` : ""}${unread ? `<p class="mute">${esc(t.curveUnread)}</p>` : ""}
       <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b>${this._eurPerDay(e, r.cost_pct) != null ? `<span>${esc(fill(t.perMonth, { m: this._eur(this._eurPerDay(e, r.cost_pct) * 30) }))}</span>` : ""}</div></div>
       <p class="mute">${esc(this._costNote(e))}</p>
       ${dist}
@@ -524,7 +529,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   _eurPerDay(e, pct) {
     const c = e.costs || {};
     const price = c.eur_per_kwh_7d ?? (c.price_now != null ? c.price_now * (c.share_last_hour ?? 1) : null);
-    if (price == null || !c.heating_per_day) return null;
+    if (!c.configured || price == null || !c.heating_per_day) return null;
     return c.heating_per_day * (c.energy_per_unit ?? 1) * price * pct / 100;
   }
   _eur(v) { return (v > 0 ? "+" : "") + this.money(v, 2); }
@@ -669,7 +674,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       if (c.eur_per_kwh_7d != null) tiles.push([c.currency === "EUR" ? `${this.num(c.eur_per_kwh_7d * 100, 1)} ct` : this.money(c.eur_per_kwh_7d, 3), t.avgPrice, c.share_last_hour != null ? t.perKwh : ""]);
     }
     box.innerHTML = tiles.map(([v, l, sub]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span>${sub ? `<span class="mute">${esc(sub)}</span>` : ""}</div>`).join("");
-    if (note) note.textContent = !c.configured ? t.noPrice : c.costs_from ? fill(t.costsFrom, { d: new Date(c.costs_from).toLocaleDateString(this._hass.language) }) : "";
+    if (note) note.textContent = !c.configured ? (c.no_meter ? t.noMeter : t.noPrice) : c.costs_from ? fill(t.costsFrom, { d: new Date(c.costs_from).toLocaleDateString(this._hass.language) }) : "";
   }
 
   _renderLive() {

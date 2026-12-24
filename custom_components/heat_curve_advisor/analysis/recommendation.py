@@ -249,7 +249,9 @@ def _recommend(
         if t_cold > T_COLD:
             reasons.append("extrapolated")
 
+    # About the rooms as measured, never about the (rounded) advice.
     reasons.insert(0, _main_reason(-e_warm, -e_cold))
+    cool = min(e_warm, e_cold) < -TOLERANCE
     rec = Recommendation(status="change", kind=kind, reasons=reasons)
 
     if model is None:
@@ -267,19 +269,29 @@ def _recommend(
             d_warm, d_cold = min(d_warm, room[0]), min(d_cold, room[1])
             if max(abs(d_warm), abs(d_cold)) < 0.5:
                 rec.status, rec.kind = "flow_limit", None
+                if not cool:
+                    _nothing_useful(rec)
                 d_warm = d_cold = 0.0
     else:
         no_limit = FlowLimit(model, None, None)
-        step = partial(
+        best = partial(
             _best_step,
             model,
-            d_warm,
-            d_cold,
-            kind == "parallel",
             gain=gain,
             tilt=slope_known,
             coldest=list(zip((t_warm, t_cold), coldest, strict=True)),
+            measured=((t_warm, e_warm), (t_cold, e_cold)),
         )
+        # Too cold (too warm) wherever it was measured: a shift helps in any
+        # case, also if the slope cannot be corrected at the same time.
+        level = (d_w + d_c) / 2 if kind != "parallel" and e_warm * e_cold > 0 else None
+
+        def step(limit: FlowLimit, ranges: bool = True) -> tuple[dict[str, float], list[str]]:
+            found = best(d_warm, d_cold, kind == "parallel", limit=limit, ranges=ranges)
+            if found[0] == model.params and level is not None:
+                found = best(level, level, True, limit=limit, ranges=ranges, least=MIN_GAIN)
+            return found
+
         new, notes = step(limit=limit)
         if limit.max_flow is not None:
             free, _ = step(limit=no_limit)
@@ -288,13 +300,12 @@ def _recommend(
         if new == model.params:
             # Nothing useful can be set: say why.
             rec.kind = None
-            if "max_flow" in rec.reasons:
+            if "max_flow" in rec.reasons and cool:
                 rec.status = "flow_limit"
             elif step(limit=limit, ranges=False)[0] != model.params:
                 rec.status = "param_limit"
             else:
-                rec.status = "ok"
-                rec.reasons.append("below_step")
+                _nothing_useful(rec)
         elif "limited" in notes:
             rec.reasons.append("step_limited")
         rec.params_old = {k: model.params[k] for k in new if new[k] != model.params[k]}
@@ -306,7 +317,6 @@ def _recommend(
         # Named after what is really advised, not after what was wanted.
         diff = d_cold - d_warm
         rec.kind = "parallel" if abs(diff) < 0.5 else "steeper" if diff > 0 else "flatter"
-        rec.reasons[0] = _main_reason(d_warm, d_cold)
 
     rec.d_warm = round(d_warm, 1)
     rec.d_cold = round(d_cold, 1)
@@ -314,11 +324,17 @@ def _recommend(
     return rec
 
 
-def _main_reason(d_warm: float, d_cold: float) -> str:
-    """Why the flow changes by these values at the two ends."""
-    if min(d_warm, d_cold) < -SLACK and max(d_warm, d_cold) > SLACK:
+def _nothing_useful(rec: Recommendation) -> None:
+    """No settable change helps; the maximum flow does not leave a room cold."""
+    rec.status, rec.kind = "ok", None
+    rec.reasons = [r for r in rec.reasons if r != "max_flow"] + ["below_step"]
+
+
+def _main_reason(need_warm: float, need_cold: float) -> str:
+    """What is wrong with the rooms: missing warmth (K) at the two ends."""
+    if min(need_warm, need_cold) <= -TOLERANCE and max(need_warm, need_cold) >= TOLERANCE:
         return "mixed"  # too cool at one end, too warm at the other
-    return "too_cold" if d_warm + d_cold > 0 else "too_warm"
+    return "too_cold" if need_warm + need_cold > 0 else "too_warm"
 
 
 def _best_step(
@@ -331,6 +347,8 @@ def _best_step(
     ranges: bool = True,
     tilt: bool = True,
     coldest: list[tuple[float, float]] | None = None,
+    measured: tuple[tuple[float, float], ...] = (),
+    least: float = 0.0,
 ) -> tuple[dict[str, float], list[str]]:
     """Best settable step towards the wanted flow change (unchanged: there is none).
 
@@ -338,7 +356,9 @@ def _best_step(
     curve, must not work against the wanted direction and must clearly bring
     the rooms closer to their targets. `tilt`: the slope may change, too.
     `coldest`: deviation of the coldest room at outdoor temperatures; no step
-    may make it clearly too cold there.
+    may make it clearly too cold there. `measured`: mean deviation where the
+    rooms were really measured; it must get smaller there, too (by more than
+    `least`), not only at the extrapolated reference points.
     """
     points = (T_WARM, T_COLD, model.coldest())
     significant = TOLERANCE * gain
@@ -359,13 +379,23 @@ def _best_step(
         mean = (d_warm + d_cold) / 2
         if d_warm * d_cold < 0 and abs(mean) < 0.3 * largest:
             mean = 0.0  # opposite ends: the mean says little about the need
-        for want, effect, least in (
+        for want, effect, floor in (
             (d_warm, e_warm, largest / 2),
             (d_cold, e_cold, largest / 2),
             (mean, (e_warm + e_cold) / 2, 0.0),
         ):
             against = effect * (1 if want > 0 else -1) < -SLACK
-            if abs(want) >= max(significant, least) and against:
+            if abs(want) >= max(significant, floor) and against:
+                return False
+        if measured:
+            now = [e for _, e in measured]
+            then = [e + (model.vl(t, new) - model.vl(t)) / gain for t, e in measured]
+            better = (math.hypot(*now) - math.hypot(*then)) / math.sqrt(2)
+            # Where one end gets worse, the other must really pay for it.
+            hurts = any(
+                abs(b) > max(TOLERANCE, abs(a) + 0.02) for a, b in zip(now, then, strict=True)
+            )
+            if better <= (max(least, MIN_GAIN) if hurts else least):
                 return False
         before = math.hypot(d_warm, d_cold)
         after = math.hypot(d_warm - e_warm, d_cold - e_cold)

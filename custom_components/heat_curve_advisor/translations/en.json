@@ -429,7 +429,7 @@
       },
       "restore_result": {
         "title": "Restore finished",
-        "description": "Written:\n{done}\n\nNot written:\n{problems}\n\nAn observation period has started."
+        "description": "Written:\n{done}\n\nNot written:\n{problems}\n\n{observing}"
       },
       "undo_restore": {
         "title": "Undo last restore",

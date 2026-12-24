@@ -705,7 +705,7 @@ async def test_websocket_unknown_entry_and_stop_automatic(
     await client.send_json(
         {"id": 10, "type": "heat_curve_advisor/stop_automatic", "entry_id": entry.entry_id}
     )
-    assert (await client.receive_json())["result"] == {"stopped": True}
+    assert (await client.receive_json())["result"] == {"stopped": True, "kept": None}
     await hass.async_block_till_done()
     assert entry.options["virtual_write"] is False
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -1567,3 +1567,161 @@ async def test_costs_own_supply_meter_and_late_gas_meter(hass: HomeAssistant) ->
         hass.states.async_set("sensor.gas", "7", {"unit_of_measurement": "MWh"})
         await tracker.async_update([rec], conf, end, 1000.0, "MWh")
     assert tracker.last_sum == pytest.approx(1.8)  # 20 kWh at 90 per MWh
+
+
+async def test_kept_value_is_told_and_a_manual_one_respected(hass: HomeAssistant) -> None:
+    """Without a stop value the removal says so; a value set by hand is never replaced."""
+    _states(hass)
+    written = _controller(hass)
+    entry = await _virtual_entry(hass, virtual_stop_value=None)
+    manager = entry.runtime_data.virtual
+    await manager._async_tick()
+    ours = written[-1]
+    options = hass.config_entries.options
+    flow_id = (await options.async_init(entry.entry_id))["flow_id"]
+    await _menu(hass, flow_id, "remove")
+    result = await options.async_configure(flow_id, {"choice": "keep"})
+    note = result["description_placeholders"]["stop"]
+    assert "number.remote_temp" in note and str(ours) in note
+    info = await manager.async_shutdown()
+    assert info["active"] is False and info["kept"]["value"] == ours
+    text, _ = _removal_message(hass, entry, None, None, info)
+    assert str(ours) in text
+    hass.states.async_set("number.remote_temp", "17", LIMITS)
+    assert manager.kept_value() is None
+    manager.stop_value = -1.0
+    await manager._async_tick()
+    assert manager.active is None and written == [ours]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_kept_value_with_a_late_or_unavailable_controller(hass: HomeAssistant) -> None:
+    """What we sent counts, not what the controller shows at the moment of stopping."""
+    _states(hass)
+    written = _controller(hass)
+    entry = await _virtual_entry(hass, virtual_stop_value=None)
+    manager = entry.runtime_data.virtual
+    await manager._async_tick()
+    ours = written[-1]
+    hass.states.async_set("number.remote_temp", "unavailable", LIMITS)
+    await manager.async_set_write(False)
+    assert manager.active["kept"] == ours and manager.active["shown"] is None
+    hass.states.async_set("number.remote_temp", str(ours), LIMITS)
+    manager.stop_value = -1.0
+    await manager._async_tick()
+    assert written == [ours, -1] and manager.active is None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_undo_after_partial_failures(hass: HomeAssistant) -> None:
+    """Old undo values are not revived, and a failed undo can be finished."""
+    _states(hass)
+    limits = {"min": 0, "max": 90, "step": 1}
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    broken = {"number.a"}
+
+    async def set_value(call) -> None:
+        eid = call.data["entity_id"]
+        eid = eid if isinstance(eid, str) else eid[0]
+        if eid in broken:
+            raise HomeAssistantError("timeout")
+        hass.states.async_set(eid, str(call.data["value"]), limits)
+
+    hass.services.async_register("number", "set_value", set_value)
+    hass.states.async_set("number.a", "60", limits)
+    hass.states.async_set("number.b", "3", limits)
+    coordinator = entry.runtime_data
+
+    def saved(a: str, b: str) -> dict:
+        return {
+            k: {"state": v, "domain": "number"} for k, v in {"number.a": a, "number.b": b}.items()
+        }
+
+    coordinator.baseline = {"ts": "2026-01-01", "curve_params": {}, "entities": saved("55", "5")}
+    month_ago = (dt_util.utcnow() - timedelta(days=30)).isoformat()
+    coordinator.pre_restore = {
+        "ts": month_ago,
+        "entities": {"number.a": saved("50", "0")["number.a"]},
+    }
+    actions, _ = coordinator.plan_restore()
+    done, _, failed = await coordinator.async_restore(actions)
+    assert [a.entity_id for a in done] == ["number.b"] and set(failed) == {"number.a"}
+    actions, _ = coordinator.plan_restore("pre_restore")
+    assert [(a.entity_id, float(a.baseline)) for a in actions] == [("number.b", 3.0)]
+
+    # both restored; the undo of one of them fails and is tried again
+    hass.states.async_set("number.a", "55", limits)
+    coordinator.pre_restore = {"ts": month_ago, "entities": saved("60", "3")}
+    actions, _ = coordinator.plan_restore("pre_restore")
+    done, _, failed = await coordinator.async_restore(actions, undo=True)
+    assert set(failed) == {"number.a"}
+    broken.clear()
+    actions, _ = coordinator.plan_restore("pre_restore")
+    assert [(a.entity_id, float(a.baseline)) for a in actions] == [("number.a", 60.0)]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_costs_mixed_tariffs_no_meter_and_reload(hass: HomeAssistant) -> None:
+    """A number and an entity are both per kWh; no meter means no 0.00; the pause survives."""
+    _known(hass, "m1")
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    start = end - timedelta(hours=1)
+    rec = HourRecord(
+        start=start, local_hour=0, local_date=dt_util.as_local(start).date(), elec_heating=2.0
+    )
+    hass.states.async_set("sensor.day", "40", {"unit_of_measurement": "ct/kWh"})
+    tariffs = [
+        {"meter": "sensor.t1", "entity": "sensor.day", "number": None},
+        {"meter": "sensor.t2", "entity": None, "number": 0.20},
+    ]
+    prefs = {**PREFS, "import": ["sensor.t1", "sensor.t2"], "tariffs": tariffs}
+    tracker = CostTracker(hass, "m1", "House")
+    await tracker.async_load()
+    dashboard = "custom_components.heat_curve_advisor.costs.energy_dashboard"
+    conf = {"price_source": "energy", "pv_share": False}
+    with patch(dashboard, AsyncMock(return_value=prefs)):
+        await tracker.async_update([], conf, end, 1.0)
+        assert tracker.price_now == pytest.approx(0.30)  # the mean of both
+        assert tracker.price_factor == 0.01
+        info = tracker.summary(conf)
+        assert info["configured"] is False and info["no_meter"] is True
+        assert tracker.summary({**conf, "elec_heating": "sensor.hp"})["configured"] is True
+
+    fixed = {"price_source": "fixed", "price_fixed": 0.30, "elec_heating": "sensor.hp"}
+    await tracker.async_update([rec], fixed, end, 1.0)
+    await tracker.async_update([rec], {**fixed, "price_source": "none"}, end, 1.0)
+    since = tracker.fixed_until
+    assert since is not None
+    again = CostTracker(hass, "m1", "House")
+    await again.async_load()
+    assert again.fixed_until == since
+
+
+async def test_unknown_curve_type_forgets_its_entities(hass: HomeAssistant) -> None:
+    """No curve type, no curve fields - and nothing left behind to complain about."""
+    _states(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    options = hass.config_entries.options
+    flow_id = (await options.async_init(entry.entry_id))["flow_id"]
+    await _menu(hass, flow_id, "circuit")
+    result = await options.async_configure(
+        flow_id,
+        {
+            "heat_source": "air_hp",
+            "design_outdoor": -12,
+            "emitter": "radiators",
+            "flow_target": CONFIG["flow_target"],
+            "curve_model": "none",
+        },
+    )
+    assert result["type"] is FlowResultType.MENU and "curve" not in result["menu_options"]
+    await _menu(hass, flow_id, "finish")
+    await hass.async_block_till_done()
+    assert entry.options["curve_entities"] == {} and entry.options["curve_params"] == {}
+    assert await hass.config_entries.async_unload(entry.entry_id)

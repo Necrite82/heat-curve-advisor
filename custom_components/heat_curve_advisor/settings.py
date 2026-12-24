@@ -651,11 +651,12 @@ async def ws_stop_automatic(
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
     coordinator = entry.runtime_data
-    stopped = True
+    stopped, kept = True, None
     if coordinator.virtual is not None:
         stopped = await coordinator.virtual.async_set_write(False)
+        kept = coordinator.virtual.kept_value()
     conf = dict(coordinator.conf)
     if conf.get(CONF_VIRTUAL_WRITE):
         conf[CONF_VIRTUAL_WRITE] = False
         hass.config_entries.async_update_entry(entry, options=conf)
-    connection.send_result(msg["id"], {"stopped": stopped})
+    connection.send_result(msg["id"], {"stopped": stopped, "kept": kept})

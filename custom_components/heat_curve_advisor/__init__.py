@@ -181,11 +181,14 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Not loaded before the deletion: a value of ours may still be active.
         stored = await virtual_store(hass, entry.entry_id).async_load() or {}
         active = stored.get("active")
+        kept = None
         if active and "kept" in active:
-            active = None
+            active, kept = None, {"target": active["target"], "value": active["kept"]}
         if active := active or next(iter(stored.get("owed", [])), None):
             state = hass.states.get(active["target"])
             shutdown = {**active, "active": True, "last_written": state.state if state else None}
+        elif kept:
+            shutdown = {"active": False, "kept": kept}
     await virtual_store(hass, entry.entry_id).async_remove()
     registry = ir.async_get(hass)
     for domain, issue_id in list(registry.issues):
@@ -216,7 +219,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         except OSError as err:
             _LOGGER.warning("Could not save the original settings to %s: %s", path, err)
             name = None
-    if baseline or shutdown.get("active"):
+    if baseline or shutdown.get("active") or shutdown.get("kept"):
         message, title = _removal_message(hass, entry, baseline, name, shutdown)
         persistent_notification.async_create(
             hass, message, title=title, notification_id=f"{DOMAIN}_removed_{entry.entry_id}"
@@ -238,6 +241,14 @@ def _controller_text(shutdown: dict[str, Any], de: bool) -> str:
             if de
             else "Nothing was changed on your heating."
         )
+        if kept := shutdown.get("kept"):
+            changed += (
+                f" Achtung: In `{kept['target']}` steht noch die letzte virtuelle "
+                f"Raumtemperatur ({kept['value']}) – bitte am Regler zurücksetzen."
+                if de
+                else f" Attention: `{kept['target']}` still holds the last virtual room "
+                f"temperature ({kept['value']}) – please reset it on your controller."
+            )
     elif shutdown.get("stop_written") is not None:
         changed = (
             f"Die Automatik war noch eingeschaltet. Deshalb wurde beim Entfernen einmalig "

@@ -151,6 +151,18 @@ STOP_FAILED = {
     "still holds the last virtual room temperature. Please reset it there yourself.",
 }
 
+STOP_KEPT = {
+    "de": "\n\n**Achtung:** In `{target}` steht noch die letzte virtuelle Raumtemperatur "
+    "({value}), denn es ist kein Wert beim Stoppen eingestellt. Bitte am Regler selbst "
+    "zurücksetzen.",
+    "en": "\n\n**Attention:** `{target}` still holds the last virtual room temperature "
+    "({value}) because no stop value is set. Please reset it on your controller yourself.",
+}
+OBSERVING = {
+    "de": "Eine Beobachtungsphase wurde gestartet.",
+    "en": "An observation period has started.",
+}
+
 TEMP_SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
 )
@@ -676,7 +688,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self._suggestions = {}
         self._suggested_rooms = []
         self._room_queue = []
-        self._restore_result: tuple[str, str] = ("-", "-")
+        self._restore_result: tuple[str, str, str] = ("-", "-", "")
         self._restore_plan: list[Any] = []
         self._removing = False
         self._stop_failed = False
@@ -730,6 +742,9 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             if not errors:
                 if self._data[CONF_CURVE_MODEL] != "none":
                     return await self.async_step_curve()
+                # Without a curve type there are no fields to clear these later.
+                self._data[CONF_CURVE_PARAMS] = {}
+                self._data[CONF_CURVE_ENTITIES] = {}
                 return await self.async_step_init()
         return self.async_show_form(
             step_id="circuit",
@@ -949,10 +964,17 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             if not user_input.get("confirm"):
                 errors["confirm"] = "confirm_required"
             else:
-                done, skipped, failed = await coordinator.async_restore(self._restore_plan)
+                done, skipped, failed = await coordinator.async_restore(
+                    self._restore_plan, undo=source == "pre_restore"
+                )
+                curve = set(coordinator.conf.get(CONF_CURVE_ENTITIES, {}).values())
+                observing = any(a.entity_id in curve for a in done)
                 self._restore_result = (
                     "\n".join(f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in done) or "-",
                     self._reasons({**skipped, **failed}),
+                    OBSERVING["de" if self.hass.config.language == "de" else "en"]
+                    if observing
+                    else "",
                 )
                 return await self.async_step_restore_result()
         actions, skipped = coordinator.plan_restore(source)
@@ -981,11 +1003,15 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             if self._removing:
                 return await self.async_step_remove_done()
             return await self.async_step_init()
-        done, problems = self._restore_result
+        done, problems, observing = self._restore_result
         return self.async_show_form(
             step_id="restore_result",
             data_schema=vol.Schema({}),
-            description_placeholders={"done": done, "problems": problems},
+            description_placeholders={
+                "done": done,
+                "problems": problems,
+                "observing": observing,
+            },
         )
 
     async def async_step_remove(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -1021,11 +1047,18 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         """Last step: explain how to delete; saving keeps automatic mode off."""
         if user_input is not None:
             return self.async_create_entry(data=self._data)
-        note = STOP_FAILED["de" if self.hass.config.language == "de" else "en"]
+        lang = "de" if self.hass.config.language == "de" else "en"
+        coordinator = self._coordinator()
+        manager = None if coordinator is None else coordinator.virtual
+        note = ""
+        if self._stop_failed:
+            note = STOP_FAILED[lang]
+        elif manager is not None and (kept := manager.kept_value()):
+            note = STOP_KEPT[lang].format(**kept)
         return self.async_show_form(
             step_id="remove_done",
             data_schema=vol.Schema({}),
-            description_placeholders={"stop": note if self._stop_failed else ""},
+            description_placeholders={"stop": note},
         )
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

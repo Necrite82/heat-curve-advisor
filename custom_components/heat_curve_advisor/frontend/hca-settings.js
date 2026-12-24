@@ -94,6 +94,7 @@ const T = {
     rm_apply: "Jetzt zurücksetzen", rm_back: "Zurück",
     rm_stop_failed: "Die Automatik konnte nicht sauber gestoppt werden. Bitte den Wert am Regler prüfen – siehe Einstellungen → Reparaturen.",
     rm_written: "Zurückgeschrieben:", rm_failed: "Nicht geschrieben:",
+    rm_kept: "Achtung: In {e} steht noch die letzte virtuelle Raumtemperatur ({v}), denn es ist kein Wert beim Stoppen eingestellt. Bitte am Regler selbst zurücksetzen.",
     rm_done: "Fertig. Zum Entfernen: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen. Beim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung – an der Heizung ändert das Löschen selbst nichts.",
     rm_open: "Zur Integrationsseite (dort „Löschen“)",
     err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", already_used: "Dieser Heizkreis wird schon in einem anderen Eintrag ausgewertet", price_unit: "Diese Einheit ist kein Preis je kWh, m³, Liter oder kg", curve_impossible: "Damit ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, der Vorlauf bei Kälte mindestens so hoch sein wie bei Wärme und die Auslegungs-Außentemperatur höchstens bei 10 °C", no_statistics: "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt) und kann nicht ausgewertet werden", same_night: "Beginn und Ende der Nacht dürfen nicht gleich sein", not_in_rooms: "Ein gewählter Raum steht nicht in der Raumliste", two_rooms: "Zum Schreiben mindestens zwei Räume wählen", stop_out_of_range: "Die Ziel-Entität erlaubt diesen Wert nicht", accept_required: "Bitte den Warnhinweis bestätigen", in_future: "Dieser Zeitpunkt liegt in der Zukunft", target_used: "In dieses Ziel schreibt schon ein anderer Eintrag" },
@@ -174,6 +175,7 @@ const T = {
     rm_apply: "Restore now", rm_back: "Back",
     rm_stop_failed: "Automatic mode could not be stopped cleanly. Please check the value on your controller – see Settings → Repairs.",
     rm_written: "Written back:", rm_failed: "Not written:",
+    rm_kept: "Attention: {e} still holds the last virtual room temperature ({v}) because no stop value is set. Please reset it on your controller yourself.",
     rm_done: "Done. To remove: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete. On deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification – deleting itself changes nothing on the heating.",
     rm_open: "Open the integration page (then \u201cDelete\u201d)",
     err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", already_used: "Another entry already analyses this circuit", price_unit: "This unit is not a price per kWh, m³, litre or kg", curve_impossible: "This gives no valid curve: the warm point must be above the cold one, the flow when cold at least as high as when warm, and the design outdoor temperature at most 10 °C", no_statistics: "This sensor has no long-term statistics (state_class missing) and cannot be analysed", same_night: "Start and end of the night must differ", not_in_rooms: "A selected room is not in the room list", two_rooms: "Choose at least two rooms for writing", stop_out_of_range: "The target entity does not allow this value", accept_required: "Please confirm the warning", in_future: "This time is in the future", target_used: "Another entry already writes to this target" },
@@ -241,13 +243,13 @@ export class HcaSettings {
   // Saved and edited settings have the same shape, so nothing looks "unsaved".
   adopt(config) {
     this.base = clone(config); // what the server had when this form was loaded
-    this.priceSource = config.heat_source || "air_hp";
     this.cfg.config = { ...config, curve_params: config.curve_params || {}, curve_entities: config.curve_entities || {}, rooms: config.rooms || {} };
     this.draft = clone(this.cfg.config);
   }
+  // Freshly loaded; the energy price in it belongs to this heat source.
+  take(cfg) { this.cfg = cfg; this.priceSource = cfg.config.heat_source || "air_hp"; this.adopt(cfg.config); }
   async load() {
-    this.cfg = await this.call("config");
-    this.adopt(this.cfg.config);
+    this.take(await this.call("config"));
     this.render();
   }
   // A state as shown to the user: numbers with the decimal sign of the language.
@@ -413,7 +415,7 @@ export class HcaSettings {
     }
     const res = r.result;
     return `${res ? `${res.done.length ? `<p>${esc(t.rm_written)}</p>${list(res.done, (a) => `<li>${esc(a.entity_id)} → <b>${esc(this.show(a.baseline))}</b></li>`)}` : ""}${Object.keys({ ...res.skipped, ...res.failed }).length ? `<p class="h">${esc(t.rm_failed)}</p>${list(Object.entries({ ...res.skipped, ...res.failed }), ([k, v]) => `<li>${esc(k)}: ${esc(t.skip[v] || v)}</li>`)}` : ""}` : ""}
-      ${this.stopFailed ? `<div class="warn">${esc(t.rm_stop_failed)}</div>` : ""}<p>${esc(t.rm_done)}</p><a class="btn" href="/config/integrations/integration/heat_curve_advisor">${esc(t.rm_open)}</a>`;
+      ${this.stopFailed ? `<div class="warn">${esc(t.rm_stop_failed)}</div>` : this.kept ? `<div class="warn">${esc(fill(t.rm_kept, { e: this.kept.target, v: this.show(this.kept.value) }))}</div>` : ""}<p>${esc(t.rm_done)}</p><a class="btn" href="/config/integrations/integration/heat_curve_advisor">${esc(t.rm_open)}</a>`;
   }
 
   bindRemove() {
@@ -428,7 +430,7 @@ export class HcaSettings {
       const cb = h.querySelector('[data-k="virtual_write"]');
       if (cb) cb.checked = false;
       if (this.status) this.setStatus({ ...this.status, writing: false });
-      this.stopFailed = !res.stopped;
+      this.stopFailed = !res.stopped; this.kept = res.kept;
     }).catch(() => { this.stopFailed = true; });
     const q = (id) => box.querySelector(id);
     const busy = () => box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -515,7 +517,7 @@ export class HcaSettings {
     h.querySelector("#discard").onclick = async () => {
       take("#newflag"); take("#newroom");
       if (this.stale) {
-        try { const cfg = await this.call("config"); this.cfg = cfg; this.adopt(cfg.config); this.stale = false; }
+        try { this.take(await this.call("config")); this.stale = false; }
         catch (err) { this.msg = this.fail(err); this.bar(); return; }
       }
       this.draft = clone(this.cfg.config); this.errors = {}; this.msg = ""; this.render();
@@ -524,10 +526,16 @@ export class HcaSettings {
       addFlag(); addRoom();
       // Rooms no longer in the list have no checkbox any more.
       if (this.draft.virtual_rooms) this.draft.virtual_rooms = this.draft.virtual_rooms.filter((x) => this.draft.rooms[x]);
+      const focused = h.getRootNode().activeElement?.id === "save";
       h.firstElementChild.inert = true; // no edits while it is being saved
+      // This takes the focus away: give it back, unless it is somewhere else now.
+      const refocus = () => {
+        const now = document.activeElement;
+        if (focused && (!now || now === document.body)) (h.querySelector('[aria-invalid="true"]') || h.querySelector(".savebar .msg")).focus({ preventScroll: true });
+      };
       let res;
       try { res = await this.call("update", { config: this.draft, base: this.base }); }
-      catch (err) { this.msg = this.fail(err); this.render(); return; }
+      catch (err) { this.msg = this.fail(err); this.render(); refocus(); return; }
       this.errors = res.errors || {};
       if (res.saved) { this.adopt(res.config || this.draft); this.msg = t.saved; this.render(); setTimeout(() => this.onSaved?.(), 3000); }
       else if (res.changed) { this.stale = true; this.msg = t.changed; this.render(); }
@@ -536,6 +544,7 @@ export class HcaSettings {
         if (!h.querySelector(".err")) { this.msg += " " + Object.entries(this.errors).map(([k, v]) => `${k}: ${t.err[v] || v}`).join(", "); bar(); }
         h.querySelector(".has-err, .err")?.scrollIntoView({ behavior: "smooth", block: "center" });
       }
+      refocus();
     };
   }
 }
