@@ -3,6 +3,7 @@ name: Validate
 # Runs only once integration code exists (custom_components/), or manually.
 on:
   push:
+    branches: ["**"]
     paths:
       - "custom_components/**"
       - "hacs.json"
@@ -11,6 +12,7 @@ on:
       - "custom_components/**"
       - "hacs.json"
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   hassfest:

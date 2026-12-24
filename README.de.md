@@ -2,10 +2,12 @@
 
 # Heizkurven-Assistent (Heat Curve Advisor)
 
+[![Release](https://img.shields.io/github/v/release/Necrite82/heat-curve-advisor)](https://github.com/Necrite82/heat-curve-advisor/releases) [![Downloads](https://img.shields.io/github/downloads/Necrite82/heat-curve-advisor/total?label=Downloads)](https://github.com/Necrite82/heat-curve-advisor/releases)
+
 > ⚠️ **Beta – Nutzung auf eigene Gefahr.** Installation über HACS/Marketplace als benutzerdefiniertes Repository (siehe unten).
 > 🇬🇧 [English version](README.md)
 
-Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner Heizung zu deinem Haus passt** – Wärmepumpe, Gas-/Ölkessel, Pellets oder Fernwärme – – und in den Begriffen deines Herstellers sagt, was du ändern solltest.
+Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner Heizung zu deinem Haus passt** – Wärmepumpe, Gas-/Ölkessel, Pellets oder Fernwärme – und in den Begriffen deines Herstellers sagt, was du ändern solltest.
 
 ## Grundsätze
 

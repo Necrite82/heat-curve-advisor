@@ -1,0 +1,52 @@
+name: Release
+
+# Push an annotated tag "vX.Y.Z" (its message becomes the release notes).
+# The tag must match the version in manifest.json; tests and validation must
+# pass. The release is published together with its ZIP, never without it.
+on:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  tests:
+    uses: ./.github/workflows/tests.yml
+
+  validate:
+    uses: ./.github/workflows/validate.yml
+
+  release:
+    name: Build ZIP and publish
+    needs: [tests, validate]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      ZIP: heat_curve_advisor.zip
+      SRC: custom_components/heat_curve_advisor
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # the annotated tag itself, for its message
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - name: Tag matches manifest version
+        run: |
+          version="v$(jq -r .version "$SRC/manifest.json")"
+          if [ "$version" != "$TAG" ]; then
+            echo "::error::Tag $TAG does not match manifest version $version"
+            exit 1
+          fi
+      - name: Build ZIP (integration files at the root)
+        run: |
+          git archive --format=zip -o "$ZIP" "HEAD:$SRC"
+          unzip -l "$ZIP"
+          unzip -p "$ZIP" manifest.json | jq -e '.domain == "heat_curve_advisor"'
+      - name: Publish release with ZIP
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git for-each-ref "refs/tags/$TAG" --format='%(contents)' > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "$ZIP" --verify-tag \
+            --title "$TAG (Beta)" --notes-file "$RUNNER_TEMP/notes.md"

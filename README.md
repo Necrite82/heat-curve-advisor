@@ -2,10 +2,12 @@
 
 # Heat Curve Advisor (Heizkurven-Assistent)
 
+[![Release](https://img.shields.io/github/v/release/Necrite82/heat-curve-advisor)](https://github.com/Necrite82/heat-curve-advisor/releases) [![Downloads](https://img.shields.io/github/downloads/Necrite82/heat-curve-advisor/total?label=Downloads)](https://github.com/Necrite82/heat-curve-advisor/releases)
+
 > ⚠️ **Beta – use at your own risk.** Install via HACS/Marketplace as a custom repository (see below).
 > 🇩🇪 [Deutsche Version](README.de.md)
 
-A Home Assistant custom integration that analyses how well the **heating curve of your heating fits your house** – heat pump, gas/oil boiler, pellets or district heating – – and tells you, in your manufacturer's own terms, what to change.
+A Home Assistant custom integration that analyses how well the **heating curve of your heating fits your house** – heat pump, gas/oil boiler, pellets or district heating – and tells you, in your manufacturer's own terms, what to change.
 
 ## Principles
 
