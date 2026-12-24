@@ -29,7 +29,7 @@ from .const import (
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
 from .panel import async_remove_panel_if_unused, async_setup_panel
 from .settings import circuit_taken
-from .virtual import VirtualRoomManager, virtual_store
+from .virtual import VirtualRoomManager, kept_info, virtual_store
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 # What the virtual room sensor did at the last unload (per entry).
@@ -183,7 +183,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         active = stored.get("active")
         kept = None
         if active and "kept" in active:
-            active, kept = None, {"target": active["target"], "value": active["kept"]}
+            active, kept = None, kept_info(hass, active)
         if active := active or next(iter(stored.get("owed", [])), None):
             state = hass.states.get(active["target"])
             shutdown = {**active, "active": True, "last_written": state.state if state else None}

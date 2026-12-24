@@ -225,6 +225,7 @@ def _recommend(
             warm_rooms=names,
             reasons=["warm_rooms"],
         )
+    mean = ((t_warm, e_warm), (t_cold, e_cold))
     e_warm, e_cold = capped
     if abs(e_warm) < TOLERANCE and abs(e_cold) < TOLERANCE:
         return Recommendation(status="ok", reasons=["comfortable"])
@@ -281,16 +282,21 @@ def _recommend(
             tilt=slope_known,
             coldest=list(zip((t_warm, t_cold), coldest, strict=True)),
             measured=((t_warm, e_warm), (t_cold, e_cold)),
+            mean=mean,
         )
         # Too cold (too warm) wherever it was measured: a shift helps in any
         # case, also if the slope cannot be corrected at the same time.
         level = (d_w + d_c) / 2 if kind != "parallel" and e_warm * e_cold > 0 else None
 
         def step(limit: FlowLimit, ranges: bool = True) -> tuple[dict[str, float], list[str]]:
-            found = best(d_warm, d_cold, kind == "parallel", limit=limit, ranges=ranges)
-            if found[0] == model.params and level is not None:
+            wanted = partial(best, d_warm, d_cold, kind == "parallel", limit=limit, ranges=ranges)
+            if level is None:
+                return wanted()
+            # First what really helps where it was measured, then the rest.
+            found = wanted(least=MIN_GAIN)
+            if found[0] == model.params:
                 found = best(level, level, True, limit=limit, ranges=ranges, least=MIN_GAIN)
-            return found
+            return wanted() if found[0] == model.params else found
 
         new, notes = step(limit=limit)
         if limit.max_flow is not None:
@@ -317,6 +323,11 @@ def _recommend(
         # Named after what is really advised, not after what was wanted.
         diff = d_cold - d_warm
         rec.kind = "parallel" if abs(diff) < 0.5 else "steeper" if diff > 0 else "flatter"
+        against = {"too_warm": 1, "too_cold": -1}.get(rec.reasons[0], 0) * (d_warm + d_cold)
+        if against > 0.1:
+            # Too warm on average, yet a steeper curve costs more (or the other
+            # way round): "you can save here" would be wrong for this step.
+            rec.reasons[0] = "slope"
 
     rec.d_warm = round(d_warm, 1)
     rec.d_cold = round(d_cold, 1)
@@ -348,6 +359,7 @@ def _best_step(
     tilt: bool = True,
     coldest: list[tuple[float, float]] | None = None,
     measured: tuple[tuple[float, float], ...] = (),
+    mean: tuple[tuple[float, float], ...] = (),
     least: float = 0.0,
 ) -> tuple[dict[str, float], list[str]]:
     """Best settable step towards the wanted flow change (unchanged: there is none).
@@ -358,7 +370,8 @@ def _best_step(
     `coldest`: deviation of the coldest room at outdoor temperatures; no step
     may make it clearly too cold there. `measured`: mean deviation where the
     rooms were really measured; it must get smaller there, too (by more than
-    `least`), not only at the extrapolated reference points.
+    `least`), not only at the extrapolated reference points. `mean`: the same
+    without the consideration for the coldest room; it must not get worse.
     """
     points = (T_WARM, T_COLD, model.coldest())
     significant = TOLERANCE * gain
@@ -376,16 +389,21 @@ def _best_step(
                 return False
         e_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
         e_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
-        mean = (d_warm + d_cold) / 2
-        if d_warm * d_cold < 0 and abs(mean) < 0.3 * largest:
-            mean = 0.0  # opposite ends: the mean says little about the need
+        middle = (d_warm + d_cold) / 2
+        if d_warm * d_cold < 0 and abs(middle) < 0.3 * largest:
+            middle = 0.0  # opposite ends: the mean says little about the need
         for want, effect, floor in (
             (d_warm, e_warm, largest / 2),
             (d_cold, e_cold, largest / 2),
-            (mean, (e_warm + e_cold) / 2, 0.0),
+            (middle, (e_warm + e_cold) / 2, 0.0),
         ):
             against = effect * (1 if want > 0 else -1) < -SLACK
             if abs(want) >= max(significant, floor) and against:
+                return False
+        if mean:
+            now = [e for _, e in mean]
+            then = [e + (model.vl(t, new) - model.vl(t)) / gain for t, e in mean]
+            if math.hypot(*then) > math.hypot(*now) + 0.02:
                 return False
         if measured:
             now = [e for _, e in measured]

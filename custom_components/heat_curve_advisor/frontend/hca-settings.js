@@ -531,7 +531,7 @@ export class HcaSettings {
       // This takes the focus away: give it back, unless it is somewhere else now.
       const refocus = () => {
         const now = document.activeElement;
-        if (focused && (!now || now === document.body)) (h.querySelector('[aria-invalid="true"]') || h.querySelector(".savebar .msg")).focus({ preventScroll: true });
+        if (focused && (!now || now === document.body || h.contains(h.getRootNode().activeElement))) (h.querySelector('[aria-invalid="true"]') || h.querySelector(".savebar .msg")).focus({ preventScroll: true });
       };
       let res;
       try { res = await this.call("update", { config: this.draft, base: this.base }); }

@@ -352,6 +352,12 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         # second try after a partial failure adds to the values saved before.
         now = dt_util.utcnow()
         before = self.pre_restore or {}
+        # Not reachable at the preview of an undo: still to be undone later.
+        waiting = {
+            k
+            for k, reason in (self.plan_restore("pre_restore")[1] if undo else {}).items()
+            if reason in ("unavailable", "missing")
+        }
         saved_at = dt_util.parse_datetime(str(before.get("ts") or ""))
         recent = saved_at is not None and now - saved_at < timedelta(hours=1)
         self.pre_restore = {
@@ -376,13 +382,13 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             except Exception as err:  # report every failure to the user, never abort
                 failed[action.entity_id] = str(err)
         old = before.get("entities", {})
-        if undo and done and (failed or skipped):
+        still = {*failed, *skipped, *waiting}
+        if undo and done and still:
             # Not finished: only what is still to be undone, so that trying
             # again does not bring the restored values back.
-            written = {a.entity_id for a in done}
             self.pre_restore = {
                 **before,
-                "entities": {k: v for k, v in old.items() if k not in written},
+                "entities": {k: v for k, v in old.items() if k in still},
             }
             await self._async_save()
         elif failed and before:

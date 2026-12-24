@@ -35,7 +35,7 @@ from custom_components.heat_curve_advisor.coordinator import (
 )
 from custom_components.heat_curve_advisor.costs import CostTracker, energy_dashboard
 from custom_components.heat_curve_advisor.settings import validate
-from custom_components.heat_curve_advisor.virtual import VirtualRoomManager
+from custom_components.heat_curve_advisor.virtual import VirtualRoomManager, kept_info
 
 POWER = {"device_class": "power", "unit_of_measurement": "W", "state_class": "measurement"}
 FULL = {
@@ -1724,4 +1724,47 @@ async def test_unknown_curve_type_forgets_its_entities(hass: HomeAssistant) -> N
     await _menu(hass, flow_id, "finish")
     await hass.async_block_till_done()
     assert entry.options["curve_entities"] == {} and entry.options["curve_params"] == {}
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_value_set_by_hand_before_stopping(hass: HomeAssistant, freezer) -> None:
+    """A manual value is not reported as ours, whether set before or after stopping."""
+    _states(hass)
+    written = _controller(hass)
+    entry = await _virtual_entry(hass, virtual_stop_value=None)
+    manager = entry.runtime_data.virtual
+    await manager._async_tick()
+    freezer.tick(timedelta(minutes=4))
+    hass.states.async_set("number.remote_temp", "17", LIMITS)
+    await manager.async_set_write(False)
+    assert manager.active is None and manager.kept_value() is None
+    assert len(written) == 1
+    held = {"target": "number.remote_temp", "kept": 20.8, "shown": None}
+    assert kept_info(hass, held) is None
+    hass.states.async_set("number.remote_temp", "20.8", LIMITS)
+    assert kept_info(hass, held) == {"target": "number.remote_temp", "value": 20.8}
+    assert kept_info(hass, {**held, "kept": "20.8"}) is not None
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_undo_waits_for_an_unavailable_entity(hass: HomeAssistant) -> None:
+    """What could not be undone yet stays on the list, what was undone does not."""
+    _states(hass)
+    limits = {"min": 0, "max": 90, "step": 1}
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    async_mock_service(hass, "number", "set_value")
+    coordinator = entry.runtime_data
+    hass.states.async_set("number.a", "55", limits)
+    hass.states.async_set("number.b", "unavailable", limits)
+    coordinator.pre_restore = {
+        "ts": dt_util.utcnow().isoformat(),
+        "entities": {"number.a": {"state": "60"}, "number.b": {"state": "3"}},
+    }
+    actions, _ = coordinator.plan_restore("pre_restore")
+    done, _, _ = await coordinator.async_restore(actions, undo=True)
+    assert len(done) == 1
+    assert coordinator.pre_restore["entities"] == {"number.b": {"state": "3"}}
     assert await hass.config_entries.async_unload(entry.entry_id)

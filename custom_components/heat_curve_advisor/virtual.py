@@ -73,6 +73,10 @@ WRITE_TIMEOUT = 8
 # only after this time it counts as gone.
 GONE_AFTER = timedelta(days=7)
 
+# A controller may show a written value late or limited: a different value that
+# appears later than this was set by somebody else.
+REACTION = timedelta(minutes=2)
+
 
 def virtual_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Storage of the write state (switch position, value at the controller)."""
@@ -86,6 +90,34 @@ def _number(state: State | None) -> float | None:
     except (AttributeError, TypeError, ValueError):
         return None
     return value if math.isfinite(value) else None
+
+
+def _holds(state: Any, value: float) -> bool:
+    """The controller shows the written value (within its step size)."""
+    try:
+        shown = float(state.state)
+        step = float(state.attributes.get("step") or 0.1)
+        value = float(value)  # stored as text by early test versions
+    except (AttributeError, TypeError, ValueError):
+        return False
+    return abs(shown - value) <= max(step, 0.1) / 2 + 0.01
+
+
+def changed_since(state: State | None, held: dict[str, Any]) -> bool:
+    """The target no longer shows the value kept since writing stopped."""
+    ours = [v for v in (held.get("kept"), held.get("shown")) if v is not None]
+    if not ours or _number(state) is None:
+        return False  # unavailable: decided once it is back
+    return not any(_holds(state, value) for value in ours)
+
+
+def kept_info(hass: HomeAssistant, held: dict[str, Any]) -> dict[str, Any] | None:
+    """Target and value if it still shows what was kept without a stop value."""
+    state = hass.states.get(held["target"])
+    if "kept" not in held or changed_since(state, held):
+        return None
+    shown = _number(state)
+    return {"target": held["target"], "value": held["kept"] if shown is None else shown}
 
 
 class VirtualRoomManager:
@@ -113,6 +145,7 @@ class VirtualRoomManager:
         self.updated: datetime | None = None  # last report of a plausible room
         self.write_enabled = False
         self.last_written: float | None = None
+        self._written_at: datetime | None = None
         self._store = virtual_store(hass, entry_id)
         self._has_store = stored is not None
         stored = stored or {}
@@ -443,7 +476,7 @@ class VirtualRoomManager:
         if (
             self.last_written is not None
             and abs(self.last_written - value) < 0.05
-            and self._holds(state, value)
+            and _holds(state, value)
         ):
             self._clear_failure()  # e.g. it was unavailable for a moment
             return True
@@ -462,18 +495,9 @@ class VirtualRoomManager:
         if not await self._async_call(target, value):
             return False
         self.last_written = value
+        self._written_at = dt_util.utcnow()
         _LOGGER.debug("Wrote virtual room temperature %s to %s", value, target)
         return True
-
-    @staticmethod
-    def _holds(state: Any, value: float) -> bool:
-        """The controller shows the written value (within its step size)."""
-        try:
-            shown = float(state.state)
-            step = float(state.attributes.get("step") or 0.1)
-        except (AttributeError, TypeError, ValueError):
-            return False
-        return abs(shown - value) <= max(step, 0.1) / 2 + 0.01
 
     async def _async_stop(self) -> bool:
         """Release the controller (lock held); True if nothing is owed any more."""
@@ -488,10 +512,12 @@ class VirtualRoomManager:
                 shown = _number(state)
                 kept = shown if self.last_written is None else self.last_written
                 self.active = {**self.active, "kept": kept, "shown": shown}
+                if self._set_by_hand(state):
+                    self.active = None  # nothing of ours is left
                 self.last_written = None
                 await self._async_save()
             self._clear_failure()
-        elif self._changed_since(self.active):
+        elif changed_since(self.hass.states.get(self.active["target"]), self.active):
             # Somebody else has set another value since: nothing of ours is left.
             self.active = None
             await self._async_save()
@@ -512,23 +538,20 @@ class VirtualRoomManager:
         released = await self._async_release_owed()
         return ok and released
 
-    def _changed_since(self, held: dict[str, Any]) -> bool:
-        """The target no longer shows the value kept since writing stopped."""
-        state = self.hass.states.get(held["target"])
-        ours = [v for v in (held.get("kept"), held.get("shown")) if v is not None]
-        if not ours or _number(state) is None:
-            return False  # unavailable: decided once it is back
-        return not any(self._holds(state, value) for value in ours)
+    def _set_by_hand(self, state: State | None) -> bool:
+        """Another value appeared well after our last write."""
+        return (
+            state is not None
+            and _number(state) is not None
+            and self.last_written is not None
+            and self._written_at is not None
+            and not _holds(state, self.last_written)
+            and state.last_changed > self._written_at + REACTION
+        )
 
     def kept_value(self) -> dict[str, Any] | None:
         """Target that still shows our last value because no stop value is set."""
-        for held in self.held:
-            if "kept" not in held or self._changed_since(held):
-                continue
-            shown = _number(self.hass.states.get(held["target"]))
-            value = held["kept"] if shown is None else shown
-            return {"target": held["target"], "value": value}
-        return None
+        return next((info for h in self.held if (info := kept_info(self.hass, h))), None)
 
     async def _async_release_owed(self) -> bool:
         """Write the stop value to earlier targets (lock held)."""

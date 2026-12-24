@@ -58,6 +58,7 @@ const TXT = {
     steeper: "Kurve steiler stellen",
     flatter: "Kurve flacher stellen",
     tooCold: "Die Räume sind im Mittel zu kühl.",
+    slopeOff: "Die Abweichung der Räume ändert sich mit der Außentemperatur – hier passt die Neigung nicht.",
     mixed: "Bei einem Teil der Außentemperaturen sind die Räume zu kühl, bei einem anderen zu warm.",
     tooWarm: "Die Räume sind im Mittel wärmer als nötig – hier lässt sich sparen.",
     stays: "bleibt",
@@ -170,6 +171,7 @@ const TXT = {
     tooWarmData: "too warm to be analysed (stove, sun, sensor?)",
     parallel: "Shift the curve", steeper: "Make the curve steeper", flatter: "Make the curve flatter",
     tooCold: "On average the rooms are too cool.",
+    slopeOff: "How far the rooms are off changes with the outdoor temperature – the slope does not fit here.",
     mixed: "The rooms are too cool at some outdoor temperatures and too warm at others.",
     tooWarm: "On average the rooms are warmer than needed – you can save here.",
     stays: "stays",
@@ -514,7 +516,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const sign = (v) => (v > 0 ? "+" : "") + this.num(v, 1);
     const typed = (e.curve.typed || []).some((k) => k in (r.params_new || {}));
     return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t[r.kind] || t.rec)}</h2>
-      <p>${esc({ too_warm: t.tooWarm, too_cold: t.tooCold, mixed: t.mixed }[r.reasons?.[0]] || "")}</p>
+      <p>${esc({ too_warm: t.tooWarm, too_cold: t.tooCold, mixed: t.mixed, slope: t.slopeOff }[r.reasons?.[0]] || "")}</p>
       ${rows ? `<div class="set">${rows}</div>` : ""}${unread ? `<p class="mute">${esc(t.curveUnread)}</p>` : ""}
       <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b>${this._eurPerDay(e, r.cost_pct) != null ? `<span>${esc(fill(t.perMonth, { m: this._eur(this._eurPerDay(e, r.cost_pct) * 30) }))}</span>` : ""}</div></div>
       <p class="mute">${esc(this._costNote(e))}</p>

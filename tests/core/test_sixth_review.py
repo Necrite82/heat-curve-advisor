@@ -88,3 +88,16 @@ def test_new_hot_water_meter_keeps_the_building_model():
     for metered in (0, 2, 4, 90):
         result = analyse_building(days(metered), "condensing")
         assert result is not None and result.fit.n > 80
+
+
+def test_a_shift_comes_before_a_slope_that_hardly_helps():
+    model = ViessmannCurve({"slope": 1.8, "level": 6})
+    rec = recommend(_rooms(2.0, 14.0, (1.0, 1.6), (1.0, 1.6)), -model.slope_abs(), model, None)
+    assert rec.status == "change" and rec.reasons[0] == "too_warm"
+    assert rec.d_warm < -0.8 and rec.cost_pct < 0
+
+
+def test_no_saving_promised_for_a_step_that_costs_more():
+    rec = recommend(_rooms(-3.5, 12.0, (-0.25, 0.88)), -1.0, None, None)
+    assert rec.status == "change" and rec.cost_pct > 0
+    assert rec.reasons[0] == "slope"
