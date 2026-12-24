@@ -86,6 +86,12 @@ def _meta(entity_id: str, kind: str) -> dict:
     }
 
 
+def _known(hass: HomeAssistant, *entry_ids: str) -> None:
+    """Repair issues can only be linked to an entry Home Assistant knows."""
+    for entry_id in entry_ids:
+        MockConfigEntry(domain=DOMAIN, entry_id=entry_id, data=CONFIG).add_to_hass(hass)
+
+
 async def _import_history(hass: HomeAssistant, days: int = 12) -> None:
     """Hourly statistics of a synthetic heat pump house for the last days."""
     end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
@@ -858,7 +864,7 @@ async def test_validate_new_checks(hass: HomeAssistant) -> None:
         ({"virtual_rooms": ["sensor.room_1", "sensor.x"]}, "virtual_rooms", "not_in_rooms"),
         ({"virtual_stop_value": -5}, "virtual_stop_value", "stop_out_of_range"),
         ({"night_start": 6, "night_end": 6}, "night_end", "same_night"),
-        ({"curve_params": {"t_design": 20}}, "curve.t_design", "out_of_range"),
+        ({"curve_params": {"t_design": 20}}, "curve.t_design", "curve_impossible"),
         (
             {"price_source": "entity", "price_entity": "sensor.monthly"},
             "price_entity",
@@ -977,6 +983,7 @@ async def test_virtual_upgrade_owes_the_stop_value(hass: HomeAssistant) -> None:
 
 async def test_virtual_target_renamed_or_gone(hass: HomeAssistant, freezer) -> None:
     """The stop value follows a renamed entity; a deleted one does not block."""
+    _known(hass, "x", "y")
     _states(hass)
     _controller(hass)
     registry = er.async_get(hass)
@@ -1094,6 +1101,7 @@ async def test_applied_takes_over_typed_values(hass: HomeAssistant, hass_ws_clie
 
 async def test_costs_repair_nan_half_hours_and_units(hass: HomeAssistant, hass_storage) -> None:
     """Old "nan" prices are stored as null; unusable units are reported."""
+    _known(hass, "c1", "c2")
     key = f"{DOMAIN}.c1.costs"
     hours = {"2026-12-01T10:00:00+00:00": [1.0, None, 1.0]}
     hours["2026-12-01T11:00:00+00:00"] = [2.0, 0.3, 1.0]
@@ -1225,6 +1233,7 @@ async def test_restore_again_keeps_the_first_undo_values(hass: HomeAssistant) ->
 
 async def test_price_outage_is_bridged_then_reported(hass: HomeAssistant, freezer) -> None:
     """A missing price is bridged for a day; later nothing is booked until it is back."""
+    _known(hass, "p1")
     unit = {"unit_of_measurement": "EUR/kWh"}
     hass.states.async_set("sensor.price", "0.30", unit)
     await async_wait_recording_done(hass)
@@ -1266,6 +1275,7 @@ async def test_price_outage_is_bridged_then_reported(hass: HomeAssistant, freeze
 
 async def test_costs_convert_the_price_to_the_fuel_meter(hass: HomeAssistant, freezer) -> None:
     """A price per kWh with a meter in m³, and a unit that does not fit."""
+    _known(hass, "f1")
     now = dt_util.utcnow()
     freezer.move_to(now - timedelta(hours=5))
     hass.states.async_set("sensor.gas", "12", {"unit_of_measurement": "ct/kWh"})
@@ -1528,6 +1538,7 @@ async def test_removal_tells_a_failed_stop(hass: HomeAssistant) -> None:
 
 async def test_costs_own_supply_meter_and_late_gas_meter(hass: HomeAssistant) -> None:
     """The tariff of the heat pump's own meter; a gas price waits for the meter's unit."""
+    _known(hass, "o1", "o2")
     end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
     start = end - timedelta(hours=1)
     day = dt_util.as_local(start).date()
