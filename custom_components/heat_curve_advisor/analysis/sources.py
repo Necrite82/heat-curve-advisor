@@ -60,8 +60,25 @@ _SPREAD = {
     },
 }
 
-# Default kWh per fuel unit (lower/upper heating values in between, rounded).
-FUEL_FACTORS = {"m³": 10.0, "m3": 10.0, "L": 10.0, "l": 10.0, "kg": 4.8}
+# Default kWh per fuel unit (lower/upper heating values in between, rounded):
+# gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg.
+FUEL_FACTORS = {
+    "m³": 10.0,
+    "m3": 10.0,
+    "ft³": 0.283,
+    "CCF": 28.3,
+    "MCF": 283.0,
+    "L": 10.0,
+    "l": 10.0,
+    "gal": 37.9,
+    "kg": 4.8,
+    "g": 0.0048,
+    "t": 4800.0,
+    "lb": 2.18,
+}
+ENERGY_UNITS = set(
+    ["Wh", "kWh", "MWh", "GWh", "TWh", "J", "kJ", "MJ", "GJ", "cal", "kcal", "Mcal", "Gcal"]
+)
 
 
 def profile(source: str | None) -> SourceProfile:
@@ -76,6 +93,11 @@ def spread_band(source: str | None, emitter: str | None) -> tuple[float, float |
     return _SPREAD[group].get(emitter or "radiators", _SPREAD[group]["radiators"])
 
 
-def fuel_factor(unit: str | None) -> float:
-    """kWh per unit of a fuel meter; energy units are converted to kWh already."""
-    return FUEL_FACTORS.get(unit or "", 1.0)
+def fuel_factor(unit: str | None, own: float | None = None) -> float:
+    """kWh per unit of a fuel meter; `own`: the value from the user's bill.
+
+    Energy meters are read in kWh, whatever is entered.
+    """
+    if unit in ENERGY_UNITS:
+        return 1.0
+    return float(own or FUEL_FACTORS.get(unit or "", 1.0))

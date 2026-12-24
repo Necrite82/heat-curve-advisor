@@ -38,10 +38,10 @@ from .analysis.costs import (
     hourly_prices,
     parse_price,
     price_at,
-    price_unit,
+    price_for_meter,
 )
 from .analysis.data import HourRecord
-from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS
+from .analysis.sources import ENERGY_UNITS, FUEL_SOURCES, HEAT_PUMPS
 from .const import (
     CONF_FIXED_COSTS,
     CONF_HEAT_SOURCE,
@@ -59,6 +59,8 @@ _LOGGER = logging.getLogger(__name__)
 KEEP_HOURS = 24 * 40
 # How far back missing hours are filled in at most (price history of HA).
 MAX_CATCH_UP = timedelta(days=7)
+# A missing price is bridged, and a missing grid meter hour awaited, for this long.
+MAX_OUTAGE = timedelta(days=1)
 
 
 def _finite(value: Any) -> bool:
@@ -112,6 +114,10 @@ class CostTracker:
         self.price_factor = 1.0  # price_entity's unit -> currency per kWh/unit
         # Last seen unit per price entity (missing while it is not loaded).
         self.price_units: dict[str, str | None] = {}
+        # Per price entity: [last time it showed a price, that price].
+        self.price_seen: dict[str, list[Any]] = {}
+        self.electric = True
+        self.meter_unit: str | None = "kWh"  # unit of the energy that is booked
         # Booked energy per meter unit (fuel priced per kWh but metered in m³ ...).
         self.energy_per_unit = 1.0
 
@@ -127,6 +133,7 @@ class CostTracker:
         self.price_log = data.get("price_log", [])
         self.costs_from = data.get("costs_from")
         self.price_units = data.get("price_units", {})
+        self.price_seen = data.get("price_seen", {})
         # Before 0.9 a price of "nan" could get in (stored as null): drop such hours.
         for key in [k for k, v in self.hours.items() if not all(map(_finite, v))]:
             del self.hours[key]
@@ -145,6 +152,7 @@ class CostTracker:
                     "costs_from": self.costs_from,
                     "last_sum": self.last_sum,
                     "price_units": self.price_units,
+                    "price_seen": self.price_seen,
                 }
             )
         except HomeAssistantError as err:  # kept in memory, saved with the next hour
@@ -170,7 +178,52 @@ class CostTracker:
             ]
         return []
 
-    def _unit(self, entity_id: str) -> tuple[float, bool | None] | None:
+    def _tariff_unit(self, tariff: dict[str, Any]) -> tuple[float, bool] | None:
+        """Factor and basis of a tariff; None: unknown or not usable for the meter."""
+        if tariff["entity"]:
+            return self._unit(tariff["entity"])
+        if self.source != "energy" or not tariff["meter"]:
+            return 1.0, False
+        # A number in the Energy dashboard is per kWh of electricity, but per
+        # unit of the meter chosen there for gas and heat.
+        state = self.hass.states.get(tariff["meter"] or "")
+        unit = state.attributes.get("unit_of_measurement") if state else None
+        if unit is None or self.electric:
+            return 1.0, False
+        return price_for_meter(f"x/{unit}", self.meter_unit)
+
+    def _missing_price(self, entities: list[str], now: datetime) -> bool:
+        """A price entity has shown no price for a day (deleted, renamed, broken).
+
+        Shorter outages are bridged with the last price. Later nothing is booked
+        until the price is back; the hours are then added.
+        """
+        missing = None
+        for entity_id in entities:
+            state = self.hass.states.get(entity_id)
+            price = parse_price(state.state) if state else None
+            seen = self.price_seen.get(entity_id)
+            if price is not None or seen is None:
+                self.price_seen[entity_id] = [now.isoformat(), price]
+            elif now - (dt_util.parse_datetime(seen[0]) or now) > MAX_OUTAGE:
+                missing = entity_id
+        self.price_seen = {k: v for k, v in self.price_seen.items() if k in entities}
+        issue_id = f"price_missing_{self.entry_id}"
+        if missing is None:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return False
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="price_missing",
+            translation_placeholders={"entity": missing},
+        )
+        return True
+
+    def _unit(self, entity_id: str) -> tuple[float, bool] | None:
         """Factor and basis of a price entity; None: unknown or no price per amount."""
         state = self.hass.states.get(entity_id)
         unit = state.attributes.get("unit_of_measurement") if state else None
@@ -178,13 +231,21 @@ class CostTracker:
             self.price_units[entity_id] = unit
         elif entity_id not in self.price_units:
             return None  # not loaded yet: book later, with the right unit
-        return price_unit(self.price_units[entity_id])
+        return price_for_meter(self.price_units[entity_id], self.meter_unit)
 
-    def _report_units(self, entities: list[str]) -> None:
+    def _report_units(self, tariffs: list[dict[str, Any]]) -> None:
         """Repair issue for a price whose unit cannot be used (no silent gap)."""
         issue_id = f"price_unit_{self.entry_id}"
-        wrong = [e for e in entities if e in self.price_units and self._unit(e) is None]
-        if not wrong:
+        wrong: tuple[str, str] | None = None
+        for tariff in tariffs:
+            if self._tariff_unit(tariff) is not None:
+                continue
+            if tariff["entity"] in self.price_units:
+                wrong = tariff["entity"], str(self.price_units[tariff["entity"]])
+            elif not tariff["entity"]:
+                state = self.hass.states.get(tariff["meter"])
+                wrong = tariff["meter"], f"1/{state.attributes['unit_of_measurement']}"
+        if wrong is None:
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
             return
         ir.async_create_issue(
@@ -196,7 +257,8 @@ class CostTracker:
             translation_key="price_unit",
             translation_placeholders={
                 "entity": wrong[0],
-                "unit": str(self.price_units[wrong[0]]),
+                "unit": wrong[1],
+                "meter": str(self.meter_unit),
             },
         )
 
@@ -213,7 +275,12 @@ class CostTracker:
         self.price_log.append([valid_from.isoformat(), value])
 
     async def _entity_prices(
-        self, entity_id: str, start: datetime, end: datetime, factor: float
+        self,
+        entity_id: str,
+        start: datetime,
+        end: datetime,
+        factor: float,
+        previous: list[Any] | None = None,
     ) -> dict[datetime, float]:
         hist = await get_instance(self.hass).async_add_executor_job(
             lambda: history.get_significant_states(
@@ -230,22 +297,32 @@ class CostTracker:
             (st.last_changed, None if (p := parse_price(st.state)) is None else p * factor)
             for st in hist.get(entity_id, [])
         ]
-        # The sensor was away the whole time: the price of the last booked hour.
-        booked = [v[1] for k, v in sorted(self.hours.items()) if k < start.isoformat()]
-        return hourly_prices(timeline, start, end, booked[-1] if booked else None)
+        # A price unchanged for longer than the state history has only the
+        # current state left.
+        state = self.hass.states.get(entity_id)
+        live = parse_price(state.state) if state else None
+        if state and live is not None and (not timeline or state.last_changed > timeline[-1][0]):
+            timeline.append((state.last_changed, live * factor))
+        # No price in the first hours: the last one seen of this same entity.
+        seen = previous[1] if previous else None
+        return hourly_prices(timeline, start, end, None if seen is None else seen * factor)
 
     async def _prices(
         self,
         tariffs: list[dict[str, Any]],
         start: datetime,
         end: datetime,
+        seen: dict[str, list[Any]],
     ) -> dict[datetime, float]:
         """Price per hour: one tariff, or several weighted by their import."""
         per_tariff = []
         for tariff in tariffs:
             if tariff["entity"]:
-                factor, _ = self._unit(tariff["entity"]) or (1.0, None)
-                prices = await self._entity_prices(tariff["entity"], start, end, factor)
+                entity_id = tariff["entity"]
+                factor, _ = self._unit(entity_id) or (1.0, False)
+                prices = await self._entity_prices(
+                    entity_id, start, end, factor, seen.get(entity_id)
+                )
             else:
                 log = [(dt_util.parse_datetime(f), float(p)) for f, p in self.price_log]
                 prices = {}
@@ -291,10 +368,11 @@ class CostTracker:
 
     # --- grid share -------------------------------------------------------
 
-    async def _shares(self, start: datetime, end: datetime) -> dict[datetime, float]:
+    async def _shares(self, start: datetime, end: datetime) -> dict[datetime, float] | None:
+        """Grid share per hour; None without a grid meter in the Energy dashboard."""
         meters = await energy_dashboard(self.hass)
         if not meters["import"]:
-            return {}
+            return None
         keys = ("import", "export", "solar", "battery_out", "battery_in")
         changes = await self._changes({m for k in keys for m in meters[k]}, start, end)
         per: dict[str, dict[datetime, float]] = {k: {} for k in keys}
@@ -334,9 +412,17 @@ class CostTracker:
         return sum(vals) if vals else None
 
     async def async_update(
-        self, hours: list[HourRecord], conf: dict[str, Any], end: datetime, fuel_factor: float
+        self,
+        hours: list[HourRecord],
+        conf: dict[str, Any],
+        end: datetime,
+        fuel_factor: float,
+        meter_unit: str | None = None,
     ) -> None:
-        """Add the finished hours that have no costs yet."""
+        """Add the finished hours that have no costs yet.
+
+        `meter_unit` is the unit of the fuel meter (all others are in kWh).
+        """
         source = conf.get(CONF_HEAT_SOURCE, "air_hp")
         now = dt_util.utcnow()
         tariffs = await self._resolve_tariffs(conf)
@@ -346,13 +432,22 @@ class CostTracker:
         if not use_share:
             self.last_share = None
         self.price_now = None
-        if not tariffs:
+        self.electric = source in HEAT_PUMPS
+        self.meter_unit = "kWh"
+        if source in FUEL_SOURCES and meter_unit not in ENERGY_UNITS:
+            self.meter_unit = meter_unit
+        units = [self._tariff_unit(t) for t in tariffs]
+        price_entities = [t["entity"] for t in tariffs if t["entity"]]
+        self._report_units(tariffs)
+        seen = dict(self.price_seen)
+        if self._missing_price(price_entities, now) or not tariffs:
             return
-        units = [self._unit(t["entity"]) if t["entity"] else (1.0, None) for t in tariffs]
-        self._report_units([t["entity"] for t in tariffs if t["entity"]])
         if any(u is None for u in units):
             return  # a price entity is not loaded yet or is no price per kWh/unit
         self.price_factor, per_energy = units[0]  # type: ignore[misc]
+        for tariff, unit in zip(tariffs, units, strict=True):
+            if tariff["number"] is not None:
+                tariff["number"] *= unit[0]  # type: ignore[index]
         if len(tariffs) == 1 and tariffs[0]["number"] is not None:
             self._log_fixed(tariffs[0]["number"], now)
         self.energy_per_unit = 1.0
@@ -380,12 +475,20 @@ class CostTracker:
             if start <= rec.start < end
             and (kwh := self._energy(rec, source, fuel_factor)) is not None
         }
-        prices = await self._prices(tariffs, start, end)
-        shares = await self._shares(start, end) if use_share else {}
+        prices = await self._prices(tariffs, start, end, seen)
+        shares = await self._shares(start, end) if use_share else None
+        if shares is not None:
+            # The grid meter has no value yet for an hour: wait up to a day
+            # instead of booking it as pure grid energy for good.
+            waiting = [h for h in energy if h not in shares and end - h < MAX_OUTAGE]
+            if waiting:
+                first = min(waiting)
+                energy = {h: kwh for h, kwh in energy.items() if h < first}
         new = cost_hours(energy, prices, shares)
         if shares:
             self.last_share = shares[max(shares)]
         if not new:
+            await self._async_save()
             return
         rows = []
         for item in new:

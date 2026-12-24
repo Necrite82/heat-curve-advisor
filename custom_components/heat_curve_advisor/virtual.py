@@ -1,7 +1,7 @@
 """Virtual room sensor: computes the value and, only if enabled, writes it.
 
 Safety rules for writing (opt-in only):
-- values are clamped to 15-26 °C,
+- values are clamped to 15-26 °C and to the range and step of the target,
 - each room sensor counts only while its last report (also an unchanged
   value) is younger than VIRTUAL_STALE_AFTER; this is checked per sensor
   before the median, so too few fresh rooms give no value and writing stops,
@@ -13,7 +13,8 @@ Safety rules for writing (opt-in only):
   sensor off, so the controller does not keep regulating on a frozen value,
 - "our value is at the controller" is stored before the first write and only
   cleared after the stop value was written: a stop that failed or was missed
-  (controller offline, crash, restart) is repeated until it succeeds,
+  (controller offline, crash, restart) is repeated until it succeeds; after a
+  change of the target the old one is still released, without blocking the new,
 - if the controller shows another value than the one written (e.g. after its
   own restart), the value is sent again,
 - a call that does not return within WRITE_TIMEOUT counts as failed, so it
@@ -32,6 +33,8 @@ from typing import Any
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_UNIT_OF_MEASUREMENT,
+    STATE_OFF,
+    STATE_ON,
     STATE_UNAVAILABLE,
     UnitOfTemperature,
 )
@@ -41,6 +44,7 @@ from homeassistant.core import (
     EventStateChangedData,
     HassJob,
     HomeAssistant,
+    State,
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
@@ -58,8 +62,9 @@ from .coordinator import to_celsius
 
 _LOGGER = logging.getLogger(__name__)
 
-# Seconds a write to the controller may take.
-WRITE_TIMEOUT = 30
+# Seconds a write to the controller may take. Home Assistant gives shutdown
+# jobs 20 s in all: a running write and the stop value must both fit in.
+WRITE_TIMEOUT = 8
 
 
 def virtual_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
@@ -79,12 +84,14 @@ class VirtualRoomManager:
         target: str | None,
         stop_value: float | None = None,
         stored: dict[str, Any] | None = None,
+        configured: str | None = None,
     ) -> None:
         self.hass = hass
         self.entry_id = entry_id
         self.rooms = rooms
         self.max_valid = max_valid
-        self.target = target
+        self.target = target  # None while writing is not enabled in the settings
+        self.configured = configured or target  # the target chosen in the settings
         self.stop_value = stop_value
         self.value: float | None = None
         self.updated: datetime | None = None  # last report of a plausible room
@@ -98,11 +105,18 @@ class VirtualRoomManager:
         # {"target", "registry_id", "stop_value"} while the controller holds a
         # value of ours.
         self.active: dict[str, Any] | None = stored.get("active")
+        # The same for earlier targets that could not be released yet.
+        self.owed: list[dict[str, Any]] = stored.get("owed", [])
         self._lock = asyncio.Lock()
-        self._failing = False
+        self._failing: set[bool] = set()  # reported failures (True: old target)
         self._stopping = False  # Home Assistant is shutting down
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
+
+    @property
+    def held(self) -> list[dict[str, Any]]:
+        """Entities holding a value of ours."""
+        return [h for h in (self.active, *self.owed) if h]
 
     @callback
     def add_listener(self, cb: Callable[[], None]) -> CALLBACK_TYPE:
@@ -124,7 +138,9 @@ class VirtualRoomManager:
     async def _async_save(self) -> None:
         self._has_store = True
         try:
-            await self._store.async_save({"enabled": self.enabled_stored, "active": self.active})
+            await self._store.async_save(
+                {"enabled": self.enabled_stored, "active": self.active, "owed": self.owed}
+            )
         except HomeAssistantError as err:
             _LOGGER.error("Could not store the write state of the virtual sensor: %s", err)
 
@@ -148,19 +164,20 @@ class VirtualRoomManager:
         self._unsubs.append(self.hass.async_add_shutdown_job(HassJob(self._async_ha_stop)))
         self._recompute()
 
-    async def async_restore_enabled(self, last_state_on: bool | None) -> None:
+    async def async_restore_enabled(self, last_state: str | None) -> None:
         """Set the switch position after a start.
 
         The stored position wins. Installations from before 0.9 have none: then
         only a clear "on" (or no earlier switch at all) enables writing.
         """
         if self.enabled_stored is None:
-            fresh_opt_in = self._has_store or last_state_on is None
-            if not fresh_opt_in and last_state_on and self.target and self.active is None:
+            fresh_opt_in = self._has_store or last_state is None
+            if not fresh_opt_in and last_state != STATE_OFF and self.target and not self.active:
                 # Before 0.9 nothing was stored and no stop value was written
-                # when Home Assistant stopped: a value of ours may be active.
+                # when Home Assistant stopped: a value of ours may be active
+                # (also if the last known position is only "unavailable").
                 self.active = self._new_active()
-            self.enabled_stored = True if fresh_opt_in else last_state_on
+            self.enabled_stored = fresh_opt_in or last_state == STATE_ON
             await self._async_save()
         self.write_enabled = bool(self.enabled_stored)
 
@@ -186,16 +203,14 @@ class VirtualRoomManager:
             "stop_value": self.stop_value,
         }
 
-    def _follow_target(self) -> None:
-        """Find the entity holding our value after it was renamed or removed."""
-        if self.active is None:
-            return
+    def _follow(self, held: dict[str, Any] | None) -> dict[str, Any] | None:
+        """The entity holding a value of ours after it was renamed; None if gone."""
+        if held is None:
+            return None
         registry = er.async_get(self.hass)
-        target, reg_id = self.active["target"], self.active.get("registry_id")
+        target, reg_id = held["target"], held.get("registry_id")
         if reg_id and (entity := registry.async_get(reg_id)):
-            if entity.entity_id != target:
-                self.active = {**self.active, "target": entity.entity_id}
-            return
+            return held if entity.entity_id == target else {**held, "target": entity.entity_id}
         if (
             self.hass.is_running
             and target != self.target
@@ -203,11 +218,27 @@ class VirtualRoomManager:
             and registry.async_get(target) is None
         ):
             # Neither loaded nor registered and no longer configured: nobody
-            # can write to it any more, and it must not block the new target.
+            # can write to it any more.
             _LOGGER.warning("%s no longer exists; its stop value cannot be written", target)
-            self.active = None
+            return None
+        return held
+
+    def _follow_targets(self) -> bool:
+        """Update all held entities; True if something changed."""
+        before = (self.active, self.owed)
+        self.active = self._follow(self.active)
+        if self.active is None:
             self.last_written = None
-            ir.async_delete_issue(self.hass, DOMAIN, f"virtual_write_failed_{self.entry_id}")
+        self.owed = [held for item in self.owed if (held := self._follow(item))]
+        return before != (self.active, self.owed)
+
+    def _stop_value_of(self, held: dict[str, Any]) -> float | None:
+        """Stop value: the current setting for the chosen target, else the one stored."""
+        value = self.stop_value if held["target"] == self.configured else held["stop_value"]
+        return None if value is None else float(value)
+
+    def _issue_id(self, old: bool = False) -> str:
+        return f"virtual_{'release' if old else 'write'}_failed_{self.entry_id}"
 
     async def async_shutdown(self) -> dict[str, Any]:
         """Stop listening; if the controller holds our value, write the stop value.
@@ -221,22 +252,26 @@ class VirtualRoomManager:
         self.write_enabled = False
         # Read under the lock: a write may still be on its way.
         async with self._lock:
-            self._follow_target()
-            active = self.active
+            self._follow_targets()
+            last_written = self.last_written
+            held = self.held
+            if held:
+                await self._async_stop()
+            # Report the one that could not be released, if any.
+            active = next(iter(self.held or held), None)
+            stop_value = self._stop_value_of(active) if active else None
             target = active["target"] if active else self.target
             state = self.hass.states.get(target) if target else None
             result: dict[str, Any] = {
                 "active": active is not None,
                 "target": target,
                 # unknown after a restart: what the controller shows
-                "last_written": self.last_written
-                if self.last_written is not None or state is None
+                "last_written": last_written
+                if last_written is not None or state is None
                 else state.state,
-                "stop_value": active["stop_value"] if active else None,
-                "stop_written": None,
+                "stop_value": stop_value,
+                "stop_written": None if self.held else stop_value,
             }
-            if active and await self._async_stop() and active["stop_value"] is not None:
-                result["stop_written"] = active["stop_value"]
         return result
 
     @callback
@@ -265,8 +300,8 @@ class VirtualRoomManager:
                 value = to_celsius(
                     float(state.state), state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
                 )
-            except (TypeError, ValueError):
-                values.append(None)
+            except (TypeError, ValueError, HomeAssistantError):
+                values.append(None)  # no number or no temperature unit
                 continue
             values.append(value)
             if oldest is None or reported < oldest:
@@ -300,17 +335,18 @@ class VirtualRoomManager:
         """Bring the controller to the wanted state (lock held). False: a write failed."""
         if self._stopping:
             return await self._async_stop()
-        if self.active is not None:
-            before = self.active
-            self._follow_target()
-            if self.active is not before:
-                await self._async_save()
-        moved = self.active is not None and self.active["target"] != self.target
-        # The target was changed or removed: release the old one first.
-        if moved and not await self._async_stop():
-            return False
+        if self._follow_targets():
+            await self._async_save()
         if not self.write_enabled or not self.target:
             return await self._async_stop()
+        if self.active is not None and self.active["target"] != self.target:
+            # Another target was chosen. The old one is released first, but an
+            # unreachable one must not keep the new one from being written.
+            self.owed.append(self.active)
+            self.active = None
+            self.last_written = None
+            await self._async_save()
+        await self._async_release_owed()
         issue_id = f"virtual_stale_{self.entry_id}"
         if self.value is None:
             ir.async_create_issue(
@@ -326,15 +362,44 @@ class VirtualRoomManager:
         ir.async_delete_issue(self.hass, DOMAIN, issue_id)
         return await self._async_write(clamp_for_writing(self.value))
 
-    async def _async_write(self, value: float) -> bool:
+    def _target_value(self, state: State, celsius: float) -> float | None:
+        """Value in the target's unit, range and step; None if it cannot take one."""
+        attrs = state.attributes
+        fahrenheit = attrs.get(ATTR_UNIT_OF_MEASUREMENT) == UnitOfTemperature.FAHRENHEIT
+
+        def convert(value: float) -> float:
+            return value * 9 / 5 + 32 if fahrenheit else value
+
+        def number(key: str, default: float) -> float:
+            try:
+                return float(attrs.get(key, default))
+            except (TypeError, ValueError):
+                return default
+
+        low, high = number("min", -1e6), number("max", 1e6)
+        step = max(number("step", 0.1), 0.1)
+        value = round(round(convert(celsius) / step) * step, 2)
+        value = min(high, max(low, value))
+        # A range far away from room temperatures: this is no room sensor.
+        if not convert(14.0) <= value <= convert(27.0):
+            return None
+        return value
+
+    async def _async_write(self, celsius: float) -> bool:
         """Write the room temperature (°C) unless the controller already has it."""
         target: str = self.target  # type: ignore[assignment]
         state = self.hass.states.get(target)
-        if (
-            state is not None
-            and state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) == UnitOfTemperature.FAHRENHEIT
-        ):
-            value = round(value * 9 / 5 + 32, 1)
+        if state is None or state.state == STATE_UNAVAILABLE:
+            # Nothing is sent, so nothing new is owed either.
+            self._report_failure(target, celsius, STATE_UNAVAILABLE)
+            return False
+        value = self._target_value(state, celsius)
+        if value is None:
+            if self.active is not None:
+                await self._async_stop()
+            low, high = state.attributes.get("min"), state.attributes.get("max")
+            self._report_failure(target, celsius, f"{celsius} °C is outside {low} to {high}")
+            return False
         if (
             self.last_written is not None
             and abs(self.last_written - value) < 0.05
@@ -345,6 +410,7 @@ class VirtualRoomManager:
             # Stored first: after a crash right after the write the stop value
             # is still owed.
             self.active = self._new_active()
+            self.owed = [h for h in self.owed if h["target"] != target]
             await self._async_save()
         elif self.active["stop_value"] != self.stop_value:
             self.active = {**self.active, "stop_value": self.stop_value}
@@ -367,22 +433,59 @@ class VirtualRoomManager:
 
     async def _async_stop(self) -> bool:
         """Release the controller (lock held); True if nothing is owed any more."""
-        self._follow_target()
-        if self.active is None:
-            return True
-        target, stop_value = self.active["target"], self.active["stop_value"]
-        if stop_value is not None:
-            if not await self._async_call(target, stop_value):
-                return False  # still owed: the timer tries again
-            _LOGGER.info("Wrote stop value %s to %s", stop_value, target)
-        self.active = None
-        self.last_written = None
-        await self._async_save()
-        return True
+        self._follow_targets()
+        if self.active is not None:
+            target, stop_value = self.active["target"], self._stop_value_of(self.active)
+            if stop_value is not None:
+                if not await self._async_call(target, stop_value):
+                    return False  # still owed: the timer tries again
+                _LOGGER.info("Wrote stop value %s to %s", stop_value, target)
+            self.active = None
+            self.last_written = None
+            await self._async_save()
+        self._clear_failure()
+        return await self._async_release_owed()
 
-    async def _async_call(self, target: str, value: float) -> bool:
+    async def _async_release_owed(self) -> bool:
+        """Write the stop value to earlier targets (lock held)."""
+        left = []
+        for held in self.owed:
+            stop_value = self._stop_value_of(held)
+            if stop_value is not None and not await self._async_call(
+                held["target"], stop_value, old=True
+            ):
+                left.append(held)
+        if left != self.owed:
+            self.owed = left
+            await self._async_save()
+        if not left:
+            self._clear_failure(old=True)
+        return not left
+
+    @callback
+    def _clear_failure(self, old: bool = False) -> None:
+        ir.async_delete_issue(self.hass, DOMAIN, self._issue_id(old))
+        self._failing.discard(old)
+
+    @callback
+    def _report_failure(self, target: str, value: float, error: str, old: bool = False) -> None:
+        """Repair issue plus one log entry."""
+        if old not in self._failing:
+            _LOGGER.info("Writing %s to %s failed: %s", value, target, error)
+        self._failing.add(old)
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            self._issue_id(old),
+            config_entry_id=self.entry_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.ERROR,
+            translation_key="virtual_release_failed" if old else "virtual_write_failed",
+            translation_placeholders={"entity": target, "error": error},
+        )
+
+    async def _async_call(self, target: str, value: float, old: bool = False) -> bool:
         """Write one value; a failure raises a repair issue and is logged once."""
-        issue_id = f"virtual_write_failed_{self.entry_id}"
         error: str | None = None
         state = self.hass.states.get(target)
         if state is None or state.state == STATE_UNAVAILABLE:
@@ -401,22 +504,9 @@ class VirtualRoomManager:
             except Exception as err:  # any failure must become visible to the user
                 error = str(err)
         if error is not None:
-            if not self._failing:
-                _LOGGER.info("Writing %s to %s failed: %s", value, target, error)
-            self._failing = True
-            ir.async_create_issue(
-                self.hass,
-                DOMAIN,
-                issue_id,
-                config_entry_id=self.entry_id,
-                is_fixable=False,
-                severity=ir.IssueSeverity.ERROR,
-                translation_key="virtual_write_failed",
-                translation_placeholders={"entity": target, "error": error},
-            )
+            self._report_failure(target, value, error, old)
             return False
-        if self._failing:
+        if old in self._failing:
             _LOGGER.info("Writing to %s works again", target)
-        self._failing = False
-        ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        self._clear_failure(old)
         return True

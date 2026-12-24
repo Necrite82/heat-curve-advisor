@@ -5,7 +5,7 @@ const T = {
   de: {
     intro: "Hier stellst du alles ein, was der Assistent zum Auswerten braucht. Jede Einstellung ist erklärt. Gespeichert wird erst mit „Speichern“ – danach startet die Integration mit den neuen Werten neu. An deiner Heizung ändert sich dadurch nichts (Ausnahme: Automatik, siehe unten).",
     save: "Speichern", discard: "Verwerfen", unsaved: "Ungespeicherte Änderungen", saved: "Gespeichert. Die Integration startet mit den neuen Einstellungen neu.", errorsFound: "Bitte die markierten Felder prüfen.",
-    none: "– nicht verwendet –", current: "Aktuell", stats: "mit Langzeitstatistik", noStats: "ohne Langzeitstatistik – kann nicht ausgewertet werden", notFound: "Entität nicht gefunden",
+    none: "– nicht verwendet –", current: "Aktuell", stats: "mit Langzeitstatistik", noStats: "ohne Langzeitstatistik – kann nicht ausgewertet werden", notAdded: "Eingabe noch nicht hinzugefügt – beim Speichern wird sie übernommen.", failed: "Das hat nicht geklappt: {e}. Bitte noch einmal versuchen.", notFound: "Entität nicht gefunden",
     pick: "Entität suchen (Name oder ID eintippen)", add: "Hinzufügen", remove: "Entfernen",
     s_general: "1 · Außentemperatur und Startdatum",
     s_general_i: "Die Heizkurve hängt von der Außentemperatur ab. Wähle den Fühler, mit dem deine Wärmepumpe regelt – nicht einen beliebigen Wetterdienst.",
@@ -51,7 +51,7 @@ const T = {
     fuel_efficiency: "Nutzungsgrad (optional)", fuel_efficiency_h: "Leer = Faustwert: Brennwert 0,95, ohne Brennwert 0,85, Pellets/Holz 0,85.",
     source_temp: "Soletemperatur (optional)", source_temp_h: "Nur Sole/Wasser-Wärmepumpe: Sole-Eintritt. Damit werden die Kosten je Grad aus deiner eigenen Arbeitszahl berechnet.",
     costs_h4: "Kosten", power: "Aktuelle Leistung (optional)", power_h: "Elektrische Leistung der Wärmepumpe jetzt (W oder kW), für „Jetzt: kW und Kosten je Stunde“.",
-    price_source: "Strompreis", price_source_h: "Nur der Arbeitspreis je kWh, ohne Grundpreis.", ep_entity: "Im Energie-Dashboard: {e}.", ep_number: "Im Energie-Dashboard: {n} je kWh.", ep_none: "Im Energie-Dashboard ist kein Preis hinterlegt.",
+    price_source: "Energiepreis", price_source_h: "Nur der Arbeitspreis je kWh, ohne Grundpreis.", ep_entity: "Im Energie-Dashboard: {e}.", ep_number: "Im Energie-Dashboard: {n} je kWh.", ep_none: "Im Energie-Dashboard ist kein Preis hinterlegt.",
     price_sources: { energy: "Wie im Energie-Dashboard", entity: "Eigene Entität", fixed: "Fester Wert", none: "Keine Kosten anzeigen" },
     price_entity: "Preis-Entität", price_entity_h: "Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. Tibber, Octopus oder ein eigener Sensor.",
     price_fixed: "Fester Preis", price_fixed_h: "In deiner Währung je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Eine Änderung gilt ab jetzt – bereits berechnete Stunden behalten ihren Preis.",
@@ -89,18 +89,19 @@ const T = {
     rm_keep_h: "An der Heizung wird nichts geändert – zum Beispiel, wenn du die optimierte Kurve behalten willst.",
     rm_preview: "Das würde zurückgeschrieben ({ts}):", rm_nothing: "Alle Werte entsprechen bereits dem Stand vor der Installation – es gibt nichts zurückzusetzen.",
     rm_warning: "⚠️ Damit werden Werte in deine Heizungsregelung geschrieben. Prüfe danach deine Heizung. Auf eigenes Risiko und ohne Gewähr; geschrieben wird nur, was hier steht – hat sich ein Wert inzwischen geändert, wird er übersprungen.",
+    skip: { missing: "gibt es nicht mehr", unavailable: "gerade nicht erreichbar", invalid: "gesicherter Wert ist keine Zahl", unit_changed: "Einheit hat sich geändert", out_of_range: "außerhalb des erlaubten Bereichs", option_missing: "Auswahl gibt es nicht mehr", changed_since_preview: "wurde inzwischen geändert", virtual_target: "wird von der Automatik beschrieben, keine Einstellung" },
     rm_skipped: "Nicht möglich:", rm_confirm: "Ja, diese Werte in meine Heizungsregelung schreiben (auf eigenes Risiko)",
     rm_apply: "Jetzt zurücksetzen", rm_back: "Zurück",
     rm_stop_failed: "Die Automatik konnte nicht sauber gestoppt werden. Bitte den Wert am Regler prüfen – siehe Einstellungen → Reparaturen.",
     rm_written: "Zurückgeschrieben:", rm_failed: "Nicht geschrieben:",
     rm_done: "Fertig. Zum Entfernen: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen. Beim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung – an der Heizung ändert das Löschen selbst nichts.",
     rm_open: "Zur Integrationsseite (dort „Löschen“)",
-    err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", already_used: "Dieser Heizkreis wird schon in einem anderen Eintrag ausgewertet", price_unit: "Diese Einheit ist kein Preis je kWh, m³, Liter oder kg", same_night: "Beginn und Ende der Nacht dürfen nicht gleich sein", not_in_rooms: "Ein gewählter Raum steht nicht in der Raumliste", two_rooms: "Zum Schreiben mindestens zwei Räume wählen", stop_out_of_range: "Die Ziel-Entität erlaubt diesen Wert nicht", accept_required: "Bitte den Warnhinweis bestätigen" },
+    err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", already_used: "Dieser Heizkreis wird schon in einem anderen Eintrag ausgewertet", price_unit: "Diese Einheit ist kein Preis je kWh, m³, Liter oder kg", no_statistics: "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt) und kann nicht ausgewertet werden", same_night: "Beginn und Ende der Nacht dürfen nicht gleich sein", not_in_rooms: "Ein gewählter Raum steht nicht in der Raumliste", two_rooms: "Zum Schreiben mindestens zwei Räume wählen", stop_out_of_range: "Die Ziel-Entität erlaubt diesen Wert nicht", accept_required: "Bitte den Warnhinweis bestätigen" },
   },
   en: {
     intro: "Everything the advisor needs for its analysis, with explanations. Changes are stored only with “Save” – the integration then restarts with the new values. Your heating is not changed (except: automatic mode, see below).",
     save: "Save", discard: "Discard", unsaved: "Unsaved changes", saved: "Saved. The integration restarts with the new settings.", errorsFound: "Please check the marked fields.",
-    none: "– not used –", current: "Current", stats: "with long-term statistics", noStats: "no long-term statistics – cannot be analysed", notFound: "Entity not found",
+    none: "– not used –", current: "Current", stats: "with long-term statistics", noStats: "no long-term statistics – cannot be analysed", notAdded: "Entry not added yet – saving will add it.", failed: "That did not work: {e}. Please try again.", notFound: "Entity not found",
     pick: "Search entity (type name or ID)", add: "Add", remove: "Remove",
     s_general: "1 · Outdoor temperature and start date",
     s_general_i: "The heating curve depends on the outdoor temperature. Choose the sensor your heat pump uses – not just any weather service.",
@@ -168,13 +169,14 @@ const T = {
     rm_keep_h: "Nothing is changed on the heating – e.g. if you want to keep the optimised curve.",
     rm_preview: "This would be written back ({ts}):", rm_nothing: "All values already match the settings from before installation – nothing to restore.",
     rm_warning: "⚠️ This writes values into your heating controller. Check your heating afterwards. At your own risk and without warranty; only what is listed here is written – a value that changed meanwhile is skipped.",
+    skip: { missing: "no longer exists", unavailable: "not reachable right now", invalid: "the saved value is not a number", unit_changed: "the unit has changed", out_of_range: "outside the allowed range", option_missing: "this option no longer exists", changed_since_preview: "has been changed meanwhile", virtual_target: "written by automatic mode, not a setting" },
     rm_skipped: "Not possible:", rm_confirm: "Yes, write these values to my heating controller (at my own risk)",
     rm_apply: "Restore now", rm_back: "Back",
     rm_stop_failed: "Automatic mode could not be stopped cleanly. Please check the value on your controller – see Settings → Repairs.",
     rm_written: "Written back:", rm_failed: "Not written:",
     rm_done: "Done. To remove: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete. On deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification – deleting itself changes nothing on the heating.",
     rm_open: "Open the integration page (then \u201cDelete\u201d)",
-    err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", already_used: "Another entry already analyses this circuit", price_unit: "This unit is not a price per kWh, m³, litre or kg", same_night: "Start and end of the night must differ", not_in_rooms: "A selected room is not in the room list", two_rooms: "Choose at least two rooms for writing", stop_out_of_range: "The target entity does not allow this value", accept_required: "Please confirm the warning" },
+    err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", already_used: "Another entry already analyses this circuit", price_unit: "This unit is not a price per kWh, m³, litre or kg", no_statistics: "This sensor has no long-term statistics (state_class missing) and cannot be analysed", same_night: "Start and end of the night must differ", not_in_rooms: "A selected room is not in the room list", two_rooms: "Choose at least two rooms for writing", stop_out_of_range: "The target entity does not allow this value", accept_required: "Please confirm the warning" },
   },
 };
 
@@ -227,24 +229,43 @@ export class HcaSettings {
     this.t = T[(hass.language || "en").startsWith("de") ? "de" : "en"];
     this.cfg = null; this.draft = null; this.errors = {}; this.msg = "";
   }
-  async load() {
-    this.cfg = await this.hass.callWS({ type: "heat_curve_advisor/config", entry_id: this.entryId });
+  // While the entry reloads (after saving, switching automatic off) the server
+  // does not know it for a moment: wait instead of failing.
+  async call(type, data = {}) {
+    for (let i = 0; ; i++) {
+      try { return await this.hass.callWS({ type: `heat_curve_advisor/${type}`, entry_id: this.entryId, ...data }); }
+      catch (err) { if (err?.code !== "not_found" || i >= 20) throw err; await new Promise((r) => setTimeout(r, 1000)); }
+    }
+  }
+  fail(err) { return fill(this.t.failed, { e: err?.message || err?.code || String(err) }); }
+  // Saved and edited settings have the same shape, so nothing looks "unsaved".
+  adopt(config) {
+    this.cfg.config = { ...config, curve_params: config.curve_params || {}, curve_entities: config.curve_entities || {}, rooms: config.rooms || {} };
     this.draft = clone(this.cfg.config);
-    this.draft.curve_params = this.draft.curve_params || {};
-    this.draft.curve_entities = this.draft.curve_entities || {};
-    this.draft.rooms = this.draft.rooms || {};
+  }
+  async load() {
+    this.cfg = await this.call("config");
+    this.adopt(this.cfg.config);
     this.render();
   }
+  // A state as shown to the user: numbers with the decimal sign of the language.
+  show(v) { const n = Number(v); return v === "" || v == null || !Number.isFinite(n) ? String(v ?? "") : n.toLocaleString(this.hass.language || "en", { maximumFractionDigits: 4 }); }
   get dirty() { return JSON.stringify(this.draft) !== JSON.stringify(this.cfg.config); }
-  ent(id) { for (const list of Object.values(this.cfg.entities)) { const e = list.find((x) => x.id === id); if (e) return e; } return null; }
+  ent(id) { for (const list of Object.values(this.cfg.entities)) { const e = list.find((x) => x.id === id); if (e) return e; }
+    const s = this.hass.states?.[id]; // exists, but is in none of the lists
+    return s ? { id, name: s.attributes?.friendly_name || id, state: s.state, unit: s.attributes?.unit_of_measurement, statistics: s.attributes?.state_class != null } : null;
+  }
 
-  picker(key, kind, value, opt = true) {
+  current(kind, value) {
     const t = this.t, e = value ? this.ent(value) : null;
     // live values (switches, prices, power) need no long-term statistics
-    const live = ["flag", "number", "price", "power"].includes(kind);
-    const cur = !value ? "" : !e ? `<div class="cur bad">${esc(t.notFound)}</div>` :
-      `<div class="cur ${!live && !e.statistics ? "bad" : ""}">${esc(t.current)}: ${esc(e.name)} · ${esc(e.state)} ${esc(e.unit || "")}${live ? "" : " · " + esc(e.statistics ? t.stats : t.noStats)}</div>`;
-    return `<input type="text" list="dl_${kind}" data-k="${esc(key)}" value="${esc(value || "")}" placeholder="${esc(opt ? t.none : t.pick)}" autocomplete="off">${cur}`;
+    const live = ["flag", "number", "curve", "price", "power"].includes(kind);
+    return !value ? "" : !e ? `<div class="cur bad">${esc(t.notFound)}</div>` :
+      `<div class="cur ${!live && !e.statistics ? "bad" : ""}">${esc(t.current)}: ${esc(e.name)} · ${esc(this.show(e.state))} ${esc(e.unit || "")}${live ? "" : " · " + esc(e.statistics ? t.stats : t.noStats)}</div>`;
+  }
+  picker(key, kind, value, opt = true) {
+    const t = this.t;
+    return `<input type="text" list="dl_${kind}" data-k="${esc(key)}" data-kind="${kind}" value="${esc(value || "")}" placeholder="${esc(opt ? t.none : t.pick)}" autocomplete="off"><div data-cur="${esc(key)}">${this.current(kind, value)}</div>`;
   }
   field(key, label, help, control) {
     const err = this.errors[key];
@@ -253,22 +274,28 @@ export class HcaSettings {
   num(key, value, min, max, step) { return `<input type="number" data-k="${esc(key)}" data-num="1" value="${value ?? ""}" min="${min}" max="${max}" step="${step}">`; }
 
   render() {
+    // Keep the focus when the form is drawn again.
+    const focus = this.host.getRootNode?.().activeElement?.dataset?.k;
+    this._draw();
+    if (focus) this.host.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+  _draw() {
     const t = this.t, d = this.draft, c = this.cfg;
     const dl = Object.entries(c.entities).map(([k, list]) => `<datalist id="dl_${k}">${list.map((e) => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join("")}</datalist>`).join("");
     const info = c.curve_info[d.curve_model || "none"];
     const curveFields = [...info.adjustable.map((p) => {
       const [l, h] = t.params[p.key] || [p.key, ""];
       return this.field(`curve.${p.key}`, l, h, this.num(`curve_params.${p.key}`, d.curve_params[p.key] ?? p.default, p.min, p.max, p.step)) +
-        this.field(`curve.${p.key}_entity`, t.entityFor, "", this.picker(`curve_entities.${p.key}`, "number", d.curve_entities[p.key]));
+        this.field(`curve.${p.key}_entity`, t.entityFor, "", this.picker(`curve_entities.${p.key}`, "curve", d.curve_entities[p.key]));
     }), ...info.fixed.map((p) => { const [l, h] = t.params[p.key] || [p.key, ""]; return this.field(`curve.${p.key}`, l, h, this.num(`curve_params.${p.key}`, d.curve_params[p.key] ?? p.default, -40, 40, 0.5)); })].join("");
     const roomIds = Object.keys(d.rooms);
     const rooms = roomIds.map((id) => { const r = d.rooms[id], e = this.ent(id);
-      return `<div class="row"><div><b>${esc(r.name)}</b><div class="h">${esc(id)}${e ? ` · ${esc(e.state)} ${esc(e.unit || "")}` : ""}</div>${this.errors[`rooms.${id}`] ? `<div class="err">${esc(t.err[this.errors[`rooms.${id}`]])}</div>` : ""}</div>
-        <input type="number" data-room="${esc(id)}" data-f="target" value="${r.target ?? 21}" min="10" max="28" step="0.5">
-        <select data-room="${esc(id)}" data-f="weight">${[0, 1, 2, 3].map((w) => `<option ${Number(r.weight ?? 1) === w ? "selected" : ""}>${w}</option>`).join("")}</select>
-        <label style="display:flex;justify-content:center"><input type="checkbox" data-room="${esc(id)}" data-f="extra_heat" ${r.extra_heat ? "checked" : ""}></label>
-        <button class="btn ghost small" data-delroom="${esc(id)}">${esc(t.remove)}</button></div>`; }).join("");
-    const flags = (d.flag_entities || []).map((id, i) => { const e = this.ent(id); return `<div class="chip"><span>${esc(e ? e.name : id)} <span class="h">${esc(id)} · ${esc(e ? e.state : t.notFound)}</span></span><button class="btn ghost small" data-delflag="${i}">${esc(t.remove)}</button></div>`; }).join("");
+      return `<div class="row"><div><b>${esc(r.name)}</b><div class="h">${esc(id)}${e ? ` · ${esc(this.show(e.state))} ${esc(e.unit || "")}` : ""}</div>${["", ".target", ".weight"].map((x) => this.errors[`rooms.${id}${x}`]).filter(Boolean).map((x) => `<div class="err">${esc(t.err[x] || x)}</div>`).join("")}</div>
+        <input type="number" data-room="${esc(id)}" data-f="target" aria-label="${esc(`${r.name}: ${t.target}`)}" value="${r.target ?? 21}" min="10" max="28" step="0.5">
+        <select data-room="${esc(id)}" data-f="weight" aria-label="${esc(`${r.name}: ${t.weight}`)}">${[0, 1, 2, 3].map((w) => `<option ${Number(r.weight ?? 1) === w ? "selected" : ""}>${w}</option>`).join("")}</select>
+        <label style="display:flex;justify-content:center"><input type="checkbox" data-room="${esc(id)}" data-f="extra_heat" aria-label="${esc(`${r.name}: ${t.extra}`)}" ${r.extra_heat ? "checked" : ""}></label>
+        <button class="btn ghost small" data-delroom="${esc(id)}" aria-label="${esc(`${r.name}: ${t.remove}`)}">${esc(t.remove)}</button></div>`; }).join("");
+    const flags = (d.flag_entities || []).map((id, i) => { const e = this.ent(id); return `<div class="chip"><span>${esc(e ? e.name : id)} <span class="h">${esc(id)} · ${esc(e ? e.state : t.notFound)}</span></span><button class="btn ghost small" data-delflag="${i}" aria-label="${esc(`${e ? e.name : id}: ${t.remove}`)}">${esc(t.remove)}</button>${this.errors[`flags.${i}`] ? `<div class="err">${esc(t.err[this.errors[`flags.${i}`]] || "")}</div>` : ""}</div>`; }).join("");
     const vset = new Set(d.virtual_rooms || []);
     const m = this.status || {};
     const dt = (v) => v ? new Date(v).toLocaleString(this.hass.language) : "–";
@@ -294,16 +321,16 @@ export class HcaSettings {
       </section>
       <section><h3>${esc(t.s_energy)}</h3><p class="si">${esc(t.s_energy_i)}</p>
         ${["heat_heating", "elec_heating", "heat_dhw", "elec_dhw"].map((k) => this.field(k, t[k], t[k + "_h"], this.picker(k, "energy", d[k]))).join("")}
-        ${this.field("flags", t.flags, t.flags_h, `<div class="list">${flags}</div><div class="addrow"><input type="text" list="dl_flag" id="newflag" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addflag">${esc(t.add)}</button></div>`)}
+        ${this.field("flags", t.flags, t.flags_h, `<div class="list">${flags}</div><div class="addrow"><input type="text" list="dl_flag" id="newflag" aria-label="${esc(t.flags)}" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addflag">${esc(t.add)}</button></div>`)}
         ${this.field("compressor", t.compressor, t.compressor_h, this.picker("compressor", "flag", d.compressor))}
         ${this.field("sun", t.sun, t.sun_h, this.picker("sun", "sun", d.sun))}
         ${this.field("fuel", t.fuel, t.fuel_h, this.picker("fuel", "fuel", d.fuel))}
-        ${this.field("fuel_factor", t.fuel_factor, t.fuel_factor_h, this.num("fuel_factor", d.fuel_factor, 0.1, 20, 0.01))}
+        ${this.field("fuel_factor", t.fuel_factor, t.fuel_factor_h, this.num("fuel_factor", d.fuel_factor, 0.001, 10000, "any"))}
         ${this.field("fuel_efficiency", t.fuel_efficiency, t.fuel_efficiency_h, this.num("fuel_efficiency", d.fuel_efficiency, 0.5, 1.1, 0.01))}
         ${this.field("source_temp", t.source_temp, t.source_temp_h, this.picker("source_temp", "temperature", d.source_temp))}
         <h4 class="sub">${esc(t.costs_h4)}</h4>
         ${this.field("power", t.power, t.power_h, this.picker("power", "power", d.power))}
-        ${this.field("price_source", t.price_source, `${t.price_source_h} ${c.energy_price?.entity ? fill(t.ep_entity, { e: c.energy_price.entity }) : c.energy_price?.number != null ? fill(t.ep_number, { n: c.energy_price.number }) : t.ep_none}`, `<select data-k="price_source" data-rerender="1">${(c.price_sources || ["energy", "entity", "fixed", "none"]).map((x) => `<option value="${x}" ${(d.price_source || "energy") === x ? "selected" : ""}>${esc(t.price_sources[x] || x)}</option>`).join("")}</select>`)}
+        ${this.field("price_source", t.price_source, `${t.price_source_h} ${c.energy_price?.entity ? fill(t.ep_entity, { e: c.energy_price.entity }) : c.energy_price?.number != null ? fill(t.ep_number, { n: this.show(c.energy_price.number) }) : t.ep_none}`, `<select data-k="price_source" data-rerender="1">${(c.price_sources || ["energy", "entity", "fixed", "none"]).map((x) => `<option value="${x}" ${(d.price_source || "energy") === x ? "selected" : ""}>${esc(t.price_sources[x] || x)}</option>`).join("")}</select>`)}
         ${(d.price_source || "energy") === "entity" ? this.field("price_entity", t.price_entity, t.price_entity_h, this.picker("price_entity", "price", d.price_entity, false)) : ""}
         ${(d.price_source || "energy") === "fixed" ? this.field("price_fixed", t.price_fixed, t.price_fixed_h, this.num("price_fixed", d.price_fixed, 0, 50, 0.0001)) : ""}
         ${this.field("fixed_costs", t.fixed_costs, t.fixed_costs_h, this.num("fixed_costs", d.fixed_costs, 0, 1000, 0.01))}
@@ -312,7 +339,7 @@ export class HcaSettings {
       <section><h3>${esc(t.s_rooms)}</h3><p class="si">${esc(t.s_rooms_i)}</p>
         <div class="list"><div class="row head"><span>${esc(t.room)}</span><span>${esc(t.target)}</span><span>${esc(t.weight)}</span><span>${esc(t.extra)}</span><span class="btn ghost small">${esc(t.remove)}</span></div>${rooms}</div>
         <div class="h">${esc(t.weight_h)}</div>${this.errors.rooms ? `<div class="err">${esc(t.err[this.errors.rooms])}</div>` : ""}
-        <div class="addrow"><input type="text" list="dl_temperature" id="newroom" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addroom">${esc(t.add)}</button></div>
+        <div class="addrow"><input type="text" list="dl_temperature" id="newroom" aria-label="${esc(t.s_rooms)}" placeholder="${esc(t.pick)}"><button class="btn ghost small" id="addroom">${esc(t.add)}</button></div>
       </section>
       <section><h3>${esc(t.s_analysis)}</h3><p class="si">${esc(t.s_analysis_i)}</p>
         ${this.field("lookback_days", t.lookback_days, t.lookback_days_h, this.num("lookback_days", d.lookback_days ?? 60, 14, 365, 1))}
@@ -350,24 +377,25 @@ export class HcaSettings {
   removeView() {
     const t = this.t, r = this.rm || { step: "start" };
     const list = (items, fn) => `<ul class="chg">${items.map(fn).join("")}</ul>`;
-    if (r.step === "start") return `<div class="choice"><button id="rmRestore"><b>${esc(t.rm_restore)}</b><span>${esc(t.rm_restore_h)}</span></button><button id="rmKeep"><b>${esc(t.rm_keep)}</b><span>${esc(t.rm_keep_h)}</span></button></div>`;
+    const err = r.error ? `<div class="err" role="alert">${esc(r.error)}</div>` : "";
+    if (r.step === "start") return `${err}<div class="choice"><button id="rmRestore"><b>${esc(t.rm_restore)}</b><span>${esc(t.rm_restore_h)}</span></button><button id="rmKeep"><b>${esc(t.rm_keep)}</b><span>${esc(t.rm_keep_h)}</span></button></div>`;
     if (r.step === "preview") {
       const p = r.preview, ts = p.baseline_ts ? new Date(p.baseline_ts).toLocaleString(this.hass.language) : "–";
       const skipped = Object.entries(p.skipped || {});
-      return `${p.actions.length ? `<p>${esc(t.rm_preview.replace("{ts}", ts))}</p>${list(p.actions, (a) => `<li>${esc(a.entity_id)}: ${esc(a.current)} → <b>${esc(a.baseline)}</b></li>`)}` : `<p>${esc(t.rm_nothing)}</p>`}
-        ${skipped.length ? `<p class="h">${esc(t.rm_skipped)}</p>${list(skipped, ([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`)}` : ""}
+      return `${err}${p.actions.length ? `<p>${esc(t.rm_preview.replace("{ts}", ts))}</p>${list(p.actions, (a) => `<li>${esc(a.entity_id)}: ${esc(this.show(a.current))} → <b>${esc(this.show(a.baseline))}</b></li>`)}` : `<p>${esc(t.rm_nothing)}</p>`}
+        ${skipped.length ? `<p class="h">${esc(t.rm_skipped)}</p>${list(skipped, ([k, v]) => `<li>${esc(k)}: ${esc(t.skip[v] || v)}</li>`)}` : ""}
         ${p.actions.length ? `<div class="warn">${esc(t.rm_warning)}</div><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="rmOk"> ${esc(t.rm_confirm)}</label>` : ""}
         <button class="btn ghost small" id="rmBack">${esc(t.rm_back)}</button>${p.actions.length ? `<button class="btn small" id="rmApply" disabled>${esc(t.rm_apply)}</button>` : `<button class="btn small" id="rmKeep">${esc(t.rm_keep)}</button>`}`;
     }
     const res = r.result;
-    return `${res ? `${res.done.length ? `<p>${esc(t.rm_written)}</p>${list(res.done, (a) => `<li>${esc(a.entity_id)} → <b>${esc(a.baseline)}</b></li>`)}` : ""}${Object.keys({ ...res.skipped, ...res.failed }).length ? `<p class="h">${esc(t.rm_failed)}</p>${list(Object.entries({ ...res.skipped, ...res.failed }), ([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`)}` : ""}` : ""}
+    return `${res ? `${res.done.length ? `<p>${esc(t.rm_written)}</p>${list(res.done, (a) => `<li>${esc(a.entity_id)} → <b>${esc(this.show(a.baseline))}</b></li>`)}` : ""}${Object.keys({ ...res.skipped, ...res.failed }).length ? `<p class="h">${esc(t.rm_failed)}</p>${list(Object.entries({ ...res.skipped, ...res.failed }), ([k, v]) => `<li>${esc(k)}: ${esc(t.skip[v] || v)}</li>`)}` : ""}` : ""}
       ${this.stopFailed ? `<div class="warn">${esc(t.rm_stop_failed)}</div>` : ""}<p>${esc(t.rm_done)}</p><a class="btn" href="/config/integrations/integration/heat_curve_advisor">${esc(t.rm_open)}</a>`;
   }
 
   bindRemove() {
     const h = this.host, box = h.querySelector("#rm");
     const show = () => { box.innerHTML = this.removeView(); this.bindRemove(); };
-    const stop = () => this.hass.callWS({ type: "heat_curve_advisor/stop_automatic", entry_id: this.entryId }).then((res) => {
+    const stop = () => this.call("stop_automatic").then((res) => {
       // The server switched it off: a later "Save" must not switch it on again.
       for (const c of [this.cfg.config, this.draft]) if (c.virtual_write) c.virtual_write = false;
       const cb = h.querySelector('[data-k="virtual_write"]');
@@ -376,18 +404,22 @@ export class HcaSettings {
       this.stopFailed = !res.stopped;
     }).catch(() => { this.stopFailed = true; });
     const q = (id) => box.querySelector(id);
+    const busy = () => box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
     if (q("#rmRestore")) q("#rmRestore").onclick = async () => {
+      busy();
       await stop();
-      const preview = await this.hass.callWS({ type: "heat_curve_advisor/restore_preview", entry_id: this.entryId });
-      this.rm = { step: "preview", preview }; show();
+      try { this.rm = { step: "preview", preview: await this.call("restore_preview") }; }
+      catch (err) { this.rm = { step: "start", error: this.fail(err) }; }
+      show();
     };
-    if (q("#rmKeep")) q("#rmKeep").onclick = async () => { await stop(); this.rm = { step: "done" }; show(); };
+    if (q("#rmKeep")) q("#rmKeep").onclick = async () => { busy(); await stop(); this.rm = { step: "done" }; show(); };
     if (q("#rmBack")) q("#rmBack").onclick = () => { this.rm = { step: "start" }; show(); };
     if (q("#rmOk")) q("#rmOk").onchange = (e) => { q("#rmApply").disabled = !e.target.checked; };
     if (q("#rmApply")) q("#rmApply").onclick = async () => {
-      q("#rmApply").disabled = true;
-      const result = await this.hass.callWS({ type: "heat_curve_advisor/restore_apply", entry_id: this.entryId, actions: this.rm.preview.actions });
-      this.rm = { step: "done", result }; show();
+      busy();
+      try { this.rm = { step: "done", result: await this.call("restore_apply", { actions: this.rm.preview.actions }) }; }
+      catch (err) { this.rm = { ...this.rm, error: this.fail(err) }; }
+      show();
     };
   }
 
@@ -399,7 +431,15 @@ export class HcaSettings {
   bind() {
     const h = this.host, t = this.t;
     this.bindRemove();
-    const bar = () => { const d = this.dirty; h.querySelector("#save").disabled = !d; h.querySelector("#discard").disabled = !d; h.querySelector(".savebar .msg").textContent = this.msg || (d ? t.unsaved : ""); };
+    // Labels belong to their control: read out, and a click on the text works.
+    h.querySelectorAll(".f").forEach((f, i) => {
+      const label = f.querySelector("label"), control = f.querySelector("[data-k]");
+      if (label && control) { control.id = `hf${i}`; label.htmlFor = control.id; }
+    });
+    const typed = () => !!(h.querySelector("#newflag").value.trim() || h.querySelector("#newroom").value.trim());
+    const redraw = () => { this.msg = ""; this.render(); };
+    const bar = () => { const d = this.dirty || typed(); h.querySelector("#save").disabled = !d; h.querySelector("#discard").disabled = !d; h.querySelector(".savebar .msg").textContent = this.msg || (typed() ? t.notAdded : d ? t.unsaved : ""); };
+    ["#newflag", "#newroom"].forEach((x) => h.querySelector(x).addEventListener("input", () => { this.msg = ""; bar(); }));
     h.querySelectorAll("[data-k]").forEach((el) => {
       el.addEventListener("change", () => {
         let v = el.dataset.bool ? el.checked : el.value.trim();
@@ -407,7 +447,9 @@ export class HcaSettings {
         if (!el.dataset.bool && v === "") v = null;
         if (el.dataset.k === "data_from" && v) v = v.replace("T", " ") + ":00";
         this.set(el.dataset.k, v); this.msg = "";
-        if (el.dataset.rerender || el.list) this.render(); else bar();
+        // Redrawing everything here would swallow the click that left the field.
+        if (el.dataset.kind) h.querySelector(`[data-cur="${CSS.escape(el.dataset.k)}"]`).innerHTML = this.current(el.dataset.kind, v);
+        if (el.dataset.rerender) this.render(); else bar();
       });
     });
     h.querySelectorAll("[data-room]").forEach((el) => el.addEventListener("change", () => {
@@ -416,26 +458,36 @@ export class HcaSettings {
     }));
     h.querySelectorAll("[data-delroom]").forEach((el) => el.addEventListener("click", () => {
       delete this.draft.rooms[el.dataset.delroom];
-      this.draft.virtual_rooms = (this.draft.virtual_rooms || []).filter((x) => x !== el.dataset.delroom); this.render();
+      this.draft.virtual_rooms = (this.draft.virtual_rooms || []).filter((x) => x !== el.dataset.delroom); redraw();
     }));
     h.querySelectorAll("[data-vroom]").forEach((el) => el.addEventListener("change", () => {
       const s = new Set(this.draft.virtual_rooms || []); el.checked ? s.add(el.dataset.vroom) : s.delete(el.dataset.vroom);
-      this.draft.virtual_rooms = [...s]; bar();
+      this.draft.virtual_rooms = [...s]; this.msg = ""; bar();
     }));
     h.querySelectorAll("[data-delflag]").forEach((el) => el.addEventListener("click", () => {
-      this.draft.flag_entities.splice(Number(el.dataset.delflag), 1); this.render();
+      this.draft.flag_entities.splice(Number(el.dataset.delflag), 1); this.errors = {}; redraw();
     }));
-    h.querySelector("#addflag").onclick = () => { const v = h.querySelector("#newflag").value.trim(); if (!v) return; this.draft.flag_entities = [...(this.draft.flag_entities || []), v]; this.render(); };
-    h.querySelector("#addroom").onclick = () => {
+    const addFlag = () => { const v = h.querySelector("#newflag").value.trim(); if (v && !(this.draft.flag_entities || []).includes(v)) this.draft.flag_entities = [...(this.draft.flag_entities || []), v]; };
+    const addRoom = () => {
       const v = h.querySelector("#newroom").value.trim(); if (!v || this.draft.rooms[v]) return;
-      const e = this.ent(v); this.draft.rooms[v] = { name: e ? e.name : v, target: 21, weight: 1, extra_heat: false }; this.render();
+      const e = this.ent(v); this.draft.rooms[v] = { name: e ? e.name : v, target: 21, weight: 1, extra_heat: false };
     };
+    h.querySelector("#addflag").onclick = () => { addFlag(); redraw(); };
+    h.querySelector("#addroom").onclick = () => { addRoom(); redraw(); };
     h.querySelector("#discard").onclick = () => { this.draft = clone(this.cfg.config); this.errors = {}; this.msg = ""; this.render(); };
     h.querySelector("#save").onclick = async () => {
-      const res = await this.hass.callWS({ type: "heat_curve_advisor/update", entry_id: this.entryId, config: this.draft });
+      addFlag(); addRoom();
+      h.querySelector("#save").disabled = true;
+      let res;
+      try { res = await this.call("update", { config: this.draft }); }
+      catch (err) { this.msg = this.fail(err); this.render(); return; }
       this.errors = res.errors || {};
-      if (res.saved) { this.cfg.config = clone(this.draft); this.msg = t.saved; this.render(); setTimeout(() => this.onSaved?.(), 3000); }
-      else { this.msg = t.errorsFound; this.render(); h.querySelector(".has-err, .err")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
+      if (res.saved) { this.adopt(res.config || this.draft); this.msg = t.saved; this.render(); setTimeout(() => this.onSaved?.(), 3000); }
+      else {
+        this.msg = t.errorsFound; this.render();
+        if (!h.querySelector(".err")) { this.msg += " " + Object.entries(this.errors).map(([k, v]) => `${k}: ${t.err[v] || v}`).join(", "); bar(); h.querySelector(".savebar .msg").textContent = this.msg; }
+        h.querySelector(".has-err, .err")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
     };
   }
 }

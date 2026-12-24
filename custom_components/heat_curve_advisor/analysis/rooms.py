@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+import math
 
-from .data import HourRecord, room_exclusion_reason
+from .data import MIN_HEATING_FLOW, HourRecord, room_exclusion_reason
 from .regression import robust_linear_fit
 
 # Room behaviour is not extrapolated further than this beyond the data (K).
@@ -15,6 +16,14 @@ MIN_LEVEL_HOURS = 24
 # Nights after a sunny day count only this much: rooms still carry the
 # day's solar gains and look warmer than the heating makes them.
 SUN_WEIGHT = 0.3
+# A room may be this much warmer than its target before its values are taken
+# for a wood stove, the sun or a wrong sensor (K).
+ROOM_MARGIN = 3.0
+# Above this outdoor temperature nights say nothing about the heating curve.
+MAX_OUTDOOR = 15.0
+# Heating counts as on if it ran for this share of the last 24 hours (a night
+# set-back that switches the pump off must not exclude the whole night).
+HEATING_SHARE = 0.25
 # A day is sunny if its solar sum reaches this share of a clear day
 # (90th percentile of the days in the data, so the unit does not matter).
 SUNNY_SHARE = 0.5
@@ -93,6 +102,23 @@ def sunny_days(hours: list[HourRecord]) -> set[date]:
     return {d for d, total in totals.items() if total >= SUNNY_SHARE * clear}
 
 
+def unheated_hours(hours: list[HourRecord]) -> set[datetime]:
+    """Hours in which the heating was off for most of the last day (summer mode)."""
+    known = sorted(
+        (h.start, h.flow_target >= MIN_HEATING_FLOW) for h in hours if h.flow_target is not None
+    )
+    out: set[datetime] = set()
+    first = on = 0
+    for i, (start, heated) in enumerate(known):
+        on += heated
+        while known[first][0] <= start - timedelta(hours=24):
+            on -= known[first][1]
+            first += 1
+        if on < HEATING_SHARE * (i - first + 1):
+            out.add(start)
+    return out
+
+
 def _after_sunny_day(rec: HourRecord, night_end: int, sunny: set[date]) -> bool:
     """The night hour belongs to the night following a sunny day."""
     day = rec.local_date - timedelta(days=1) if rec.local_hour < night_end else rec.local_date
@@ -108,21 +134,24 @@ def analyse_rooms(
 ) -> list[RoomResult]:
     """Fit each room's night temperature against outdoor temperature.
 
-    Nights after sunny days are down-weighted (needs a sun sensor).
+    Nights after sunny days are down-weighted (needs a sun sensor); nights
+    without heating are left out.
     """
     sunny = sunny_days(hours)
+    unheated = unheated_hours(hours)
     results: list[RoomResult] = []
     for room in rooms:
+        limit = max(max_valid, room.target + ROOM_MARGIN)
         xs: list[float] = []
         ys: list[float] = []
         ws: list[float] = []
         for rec in hours:
             if not is_night(rec.local_hour, night_start, night_end):
                 continue
-            if room_exclusion_reason(rec):
+            if room_exclusion_reason(rec) or rec.start in unheated or rec.outdoor > MAX_OUTDOOR:  # type: ignore[operator]
                 continue
             value = rec.rooms.get(room.room_id)
-            if value is None or value > max_valid:
+            if value is None or not math.isfinite(value) or value > limit:
                 continue
             xs.append(rec.outdoor)  # type: ignore[arg-type]
             ys.append(value)

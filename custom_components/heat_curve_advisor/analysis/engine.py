@@ -11,7 +11,15 @@ from .curves import CurveModel
 from .data import MIN_HEATING_FLOW, HourRecord, aggregate_days, exclusion_reason
 from .efficiency import EfficiencyResult, analyse_efficiency
 from .recommendation import WAIT_DAYS, Recommendation, recommend
-from .rooms import RoomConfig, RoomResult, analyse_rooms, bottleneck, sunny_days
+from .rooms import (
+    MIN_LEVEL_HOURS,
+    ROOM_MARGIN,
+    RoomConfig,
+    RoomResult,
+    analyse_rooms,
+    bottleneck,
+    sunny_days,
+)
 from .sources import profile
 
 # Hours of data needed after a curve change before recommending again.
@@ -66,7 +74,20 @@ class AnalysisResult:
     # "curve" (flow data), "rooms" (night hours per room) or None.
     blocker: str | None = None
     night_range: tuple[float, float] | None = None  # outdoor range of usable nights
+    ignored_rooms: list[str] = field(default_factory=list)
     sunny_days: int = 0  # days recognised as sunny (sun sensor)
+
+
+def ignored_rooms(hours: list[HourRecord], config: AnalysisConfig, used: set[str]) -> list[str]:
+    """Ids of rooms that report values far too warm to be used (e.g. a stove)."""
+    out = []
+    for room in config.rooms:
+        values = [v for h in hours if (v := h.rooms.get(room.room_id)) is not None]
+        limit = max(config.max_valid_room, room.target + ROOM_MARGIN)
+        too_warm = sum(v > limit for v in values) * 2 > len(values) >= MIN_LEVEL_HOURS
+        if room.room_id not in used and too_warm:
+            out.append(room.room_id)
+    return out
 
 
 def chart_points(hours: list[HourRecord]) -> list[tuple[float, float]]:
@@ -149,6 +170,7 @@ def run_analysis(
         cost_per_k,
         data_ok,
         collecting,
+        curve,
     )
     if config.pending_change and rec.status == "change":
         # Do not stack a second step on a change that is only hours old.
@@ -188,5 +210,6 @@ def run_analysis(
         efficiency=efficiency,
         sunny_days=len(sunny_days(used)),
         blocker=blocker,
+        ignored_rooms=ignored_rooms(used, config, {r.config.room_id for r in rooms}),
         night_range=night_range,
     )

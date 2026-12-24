@@ -76,13 +76,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
         hass.config_entries.async_update_entry(entry, unique_id=circuit)
     coordinator = HeatCurveCoordinator(hass, entry)
     await coordinator.async_load()
+    # Only for a removal right after the unload; outdated from now on.
+    hass.data.get(SHUTDOWN_KEY, {}).pop(entry.entry_id, None)
 
     # Before the first analysis: a stop value still owed must not wait for it.
     conf = coordinator.conf
     coordinator.virtual = None
     # Also without rooms: a stop value from before may still be owed.
     stored = await virtual_store(hass, entry.entry_id).async_load()
-    if conf.get(CONF_VIRTUAL_ROOMS) or (stored or {}).get("active"):
+    owed = (stored or {}).get("active") or (stored or {}).get("owed")
+    if not conf.get(CONF_VIRTUAL_ROOMS) and not owed:
+        # No virtual sensor (any more): a later opt-in starts afresh.
+        for kind in ("stale", "write_failed", "release_failed"):
+            ir.async_delete_issue(hass, DOMAIN, f"virtual_{kind}_{entry.entry_id}")
+        if stored:
+            await virtual_store(hass, entry.entry_id).async_remove()
+    else:
         write = bool(
             conf.get(CONF_VIRTUAL_ROOMS)
             and conf.get(CONF_VIRTUAL_WRITE)
@@ -96,25 +105,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
             conf.get(CONF_VIRTUAL_TARGET) if write else None,
             conf.get(CONF_VIRTUAL_STOP_VALUE),
             stored,
+            conf.get(CONF_VIRTUAL_TARGET),
         )
         coordinator.virtual = manager
-        await manager.async_start()
     try:
+        if coordinator.virtual is not None:
+            await coordinator.virtual.async_start()
         await coordinator.async_config_entry_first_refresh()
-    except Exception:
+        entry.runtime_data = coordinator
+        await async_setup_panel(hass)
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:  # also a cancelled setup must not leave it running
         if coordinator.virtual is not None:
             await coordinator.virtual.async_shutdown()
         raise
 
-    entry.runtime_data = coordinator
     # Costs are booked per finished hour: refresh shortly after each full hour.
-
     async def _hourly(_now: Any) -> None:
         await coordinator.async_request_refresh()
 
     entry.async_on_unload(async_track_time_change(hass, _hourly, minute=5, second=0))
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    await async_setup_panel(hass)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
@@ -132,8 +142,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) -
             # Awaited, so a removal right after this knows what was written.
             info = await manager.async_shutdown()
             hass.data.setdefault(SHUTDOWN_KEY, {})[entry.entry_id] = info
-        # The entry still counts as loaded here; remove the panel afterwards.
-        hass.loop.call_soon(async_remove_panel_if_unused, hass)
+        # Not on a mere reload: Home Assistant would send users away from the page.
+        if entry.disabled_by:
+            async_remove_panel_if_unused(hass, entry)
     return unloaded
 
 
@@ -146,11 +157,12 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     settings are saved as a JSON file in the configuration folder; the
     integration's own storage is only removed once that file exists.
     """
+    async_remove_panel_if_unused(hass, entry)
     shutdown = hass.data.get(SHUTDOWN_KEY, {}).pop(entry.entry_id, None) or {}
     if not shutdown:
         # Not loaded before the deletion: a value of ours may still be active.
         stored = await virtual_store(hass, entry.entry_id).async_load() or {}
-        if active := stored.get("active"):
+        if active := stored.get("active") or next(iter(stored.get("owed", [])), None):
             state = hass.states.get(active["target"])
             shutdown = {**active, "active": True, "last_written": state.state if state else None}
     await virtual_store(hass, entry.entry_id).async_remove()

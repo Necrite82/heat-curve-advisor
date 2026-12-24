@@ -107,7 +107,7 @@
           "fuel_efficiency": "Nutzungsgrad (optional)",
           "source_temp": "Soletemperatur (optional)",
           "power": "Aktuelle Leistung (optional)",
-          "price_source": "Strompreis",
+          "price_source": "Energiepreis",
           "price_entity": "Preis-Entität (bei „Eigene Entität“)",
           "price_fixed": "Fester Preis (bei „Fester Wert“)",
           "fixed_costs": "Feste Kosten pro Monat (optional)",
@@ -125,10 +125,10 @@
           "fuel_factor": "Leer lassen = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg; Zähler in kWh werden direkt genommen. Den genauen Gas-Wert (Brennwert × Zustandszahl) findest du auf der Gasrechnung.",
           "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
           "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet.",
-          "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und €/h“.",
+          "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und Kosten je Stunde“.",
           "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ nutzt den Preis, den du unter Einstellungen → Dashboards → Energie beim Stromnetz hinterlegt hast. Nur der Arbeitspreis je kWh, ohne Grundpreis.",
           "price_entity": "Entität mit dem Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. von Tibber, Octopus oder ein eigener Sensor.",
-          "price_fixed": "In € je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
+          "price_fixed": "In deiner Währung je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
           "fixed_costs": "Grundpreis, Zählergebühr oder Netzentgelt-Pauschale, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt und nie in den kWh-Preis eingerechnet.",
           "pv_share": "Nutzt Netzbezug, PV und Akku aus dem Energie-Dashboard: Nur der Anteil aus dem Netz kostet Geld."
         }
@@ -187,7 +187,11 @@
       "no_statistics": "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt). Ohne Statistik kann nichts ausgewertet werden – wähle einen Sensor mit Statistik oder ergänze die state_class.",
       "unknown_entity": "Diese Entität gibt es nicht (mehr).",
       "already_used": "Dieser Heizkreis (dieses Vorlauf-Soll) wird schon in einem anderen Eintrag ausgewertet.",
-      "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, die Auslegungs-Außentemperatur höchstens bei 10 °C."
+      "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, der Vorlauf bei Kälte mindestens so hoch sein wie bei Wärme und die Auslegungs-Außentemperatur höchstens bei 10 °C.",
+      "required": "Bitte ausfüllen – die gewählte Preisquelle braucht diese Angabe.",
+      "price_unit": "Diese Einheit ist kein Preis je kWh, m³, Liter, kg oder Tonne.",
+      "room_no_statistics": "Mindestens ein gewählter Fühler hat keine Langzeitstatistik (state_class fehlt) oder existiert nicht mehr. Bitte nur Fühler mit Statistik wählen.",
+      "rooms_required": "Bitte mindestens einen Raum wählen."
     },
     "abort": {
       "already_configured": "Für diesen Heizkreis (dieses Vorlauf-Soll) gibt es schon einen Heizkurven-Assistenten.",
@@ -314,7 +318,7 @@
           "fuel_efficiency": "Nutzungsgrad (optional)",
           "source_temp": "Soletemperatur (optional)",
           "power": "Aktuelle Leistung (optional)",
-          "price_source": "Strompreis",
+          "price_source": "Energiepreis",
           "price_entity": "Preis-Entität (bei „Eigene Entität“)",
           "price_fixed": "Fester Preis (bei „Fester Wert“)",
           "fixed_costs": "Feste Kosten pro Monat (optional)",
@@ -332,10 +336,10 @@
           "fuel_factor": "Leer lassen = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg; Zähler in kWh werden direkt genommen. Den genauen Gas-Wert (Brennwert × Zustandszahl) findest du auf der Gasrechnung.",
           "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
           "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet.",
-          "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und €/h“.",
+          "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und Kosten je Stunde“.",
           "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ nutzt den Preis, den du unter Einstellungen → Dashboards → Energie beim Stromnetz hinterlegt hast. Nur der Arbeitspreis je kWh, ohne Grundpreis.",
           "price_entity": "Entität mit dem Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. von Tibber, Octopus oder ein eigener Sensor.",
-          "price_fixed": "In € je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
+          "price_fixed": "In deiner Währung je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
           "fixed_costs": "Grundpreis, Zählergebühr oder Netzentgelt-Pauschale, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt und nie in den kWh-Preis eingerechnet.",
           "pv_share": "Nutzt Netzbezug, PV und Akku aus dem Energie-Dashboard: Nur der Anteil aus dem Netz kostet Geld."
         }
@@ -458,11 +462,15 @@
       "no_statistics": "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt). Ohne Statistik kann nichts ausgewertet werden – wähle einen Sensor mit Statistik oder ergänze die state_class.",
       "unknown_entity": "Diese Entität gibt es nicht (mehr).",
       "already_used": "Dieser Heizkreis (dieses Vorlauf-Soll) wird schon in einem anderen Eintrag ausgewertet.",
-      "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, die Auslegungs-Außentemperatur höchstens bei 10 °C.",
+      "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, der Vorlauf bei Kälte mindestens so hoch sein wie bei Wärme und die Auslegungs-Außentemperatur höchstens bei 10 °C.",
       "same_night": "Beginn und Ende der Nacht dürfen nicht gleich sein.",
       "not_in_rooms": "Ein gewählter Raum wird nicht (mehr) ausgewertet. Bitte nur Räume aus der Raumliste wählen.",
       "two_rooms": "Zum Schreiben bitte mindestens zwei Räume wählen.",
-      "stop_out_of_range": "Die Ziel-Entität erlaubt diesen Wert nicht."
+      "stop_out_of_range": "Die Ziel-Entität erlaubt diesen Wert nicht.",
+      "required": "Bitte ausfüllen – die gewählte Preisquelle braucht diese Angabe.",
+      "price_unit": "Diese Einheit ist kein Preis je kWh, m³, Liter, kg oder Tonne.",
+      "room_no_statistics": "Mindestens ein gewählter Fühler hat keine Langzeitstatistik (state_class fehlt) oder existiert nicht mehr. Bitte nur Fühler mit Statistik wählen.",
+      "rooms_required": "Bitte mindestens einen Raum wählen."
     },
     "abort": {
       "not_loaded": "Die Integration ist nicht geladen.",
@@ -608,7 +616,7 @@
     },
     "virtual_stale": {
       "title": "Virtuelle Raumtemperatur nicht geschrieben",
-      "description": "Seit über 2 Stunden hat kein plausibler Raumfühler gemeldet, deshalb wurde nichts geschrieben und – falls eingestellt – der Wert beim Stoppen gesendet. Bitte Raumfühler prüfen."
+      "description": "Weniger als zwei gewählte Räume melden gerade einen plausiblen Wert, der jünger als 2 Stunden ist. Deshalb wird nichts geschrieben; der Wert beim Stoppen wurde – falls eingestellt – gesendet. Bitte Raumfühler prüfen."
     },
     "virtual_write_failed": {
       "title": "Schreiben der virtuellen Raumtemperatur fehlgeschlagen",
@@ -644,7 +652,15 @@
     },
     "price_unit": {
       "title": "Preis-Einheit nicht nutzbar",
-      "description": "Die Einheit „{unit}“ von `{entity}` ist kein Preis je kWh, m³, Liter, kg oder Tonne. Solange werden keine Kosten gebucht. Bitte in den Einstellungen eine andere Preis-Entität oder einen festen Preis wählen."
+      "description": "Die Einheit „{unit}“ von `{entity}` ist kein Preis, der zur Einheit des Zählers ({meter}) passt. Solange werden keine Kosten gebucht. Nutzbar sind Preise je kWh, m³, Liter, kg oder Tonne. Bitte in den Einstellungen eine andere Preis-Entität oder einen festen Preis wählen."
+    },
+    "virtual_release_failed": {
+      "title": "Früheres Ziel der virtuellen Raumtemperatur nicht freigegeben",
+      "description": "In `{entity}` steht noch ein Wert der Automatik, und der Wert beim Stoppen lässt sich nicht schreiben: {error}. Bitte Entität und Verbindung zum Regler prüfen oder den Wert dort selbst einstellen. Die Integration versucht es alle 5 Minuten erneut."
+    },
+    "price_missing": {
+      "title": "Seit über einem Tag kein Preis",
+      "description": "`{entity}` zeigt seit über 24 Stunden keinen Preis. Solange werden keine Kosten gebucht. Kommt der Preis zurück, werden die fehlenden Stunden (bis zu 7 Tage) nachgetragen. Gibt es die Entität nicht mehr, wähle bitte in den Einstellungen eine andere Preisquelle."
     }
   },
   "exceptions": {

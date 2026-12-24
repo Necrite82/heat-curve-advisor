@@ -14,7 +14,7 @@ Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner H
 - **Herstellerunabhängig:** funktioniert mit jeder witterungsgeführten Heizung, deren Werte in Home Assistant ankommen (EMS-ESP/Buderus/Bosch, Vaillant, Daikin, Viessmann, Panasonic, Stiebel Eltron, generisch per Modbus/MQTT …): Luft- und Sole-Wärmepumpen, Gas-/Öl-Brennwert- und Niedertemperaturkessel, Pellet-/Holzkessel, Fernwärme. Hybrid-Anlagen: vorerst den Haupterzeuger wählen. Du wählst nur Entitäten aus – mit automatischen Vorschlägen.
 - **Nur lokal:** nutzt die Langzeitstatistik von Home Assistant. Keine Cloud, keine Telemetrie.
 - **Berät, schaltet nicht:** Standardmäßig wird nichts an der Heizung verändert. Einzige Ausnahme (virtueller Raumfühler) musst du ausdrücklich selbst einschalten.
-- **Ehrliche Zahlen:** Jeder Wert zeigt Datenbasis und Güte. Zu wenig Daten → kein Wert statt geraten.
+- **Ehrliche Zahlen:** Jeder Wert zeigt Datenbasis und Qualität. Zu wenig Daten → kein Wert statt geraten.
 
 ## Funktionen
 

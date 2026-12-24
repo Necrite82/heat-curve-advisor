@@ -263,10 +263,15 @@ class PointsCurve(CurveModel):
         allowed: Allowed | None = None,
         ranges: bool = True,
     ) -> tuple[dict[str, float], list[str]]:
-        # Two-point curves have no shift parameter: move both points.
+        # Two-point curves have no shift parameter: move both points alike.
         if parallel:
-            d = (d_warm + d_cold) / 2
-            d_warm = d_cold = d
+            d_warm = d_cold = (d_warm + d_cold) / 2
+            anyway = allowed
+
+            def allowed(new: dict[str, float]) -> bool:
+                moved = [new[k] - self.params[k] for k in self.free]
+                return abs(moved[0] - moved[1]) < 1e-6 and (anyway is None or anyway(new))
+
         return super().adjust(d_warm, d_cold, False, allowed, ranges)
 
 
@@ -279,6 +284,8 @@ def curve_error(key: str | None, params: dict[str, float]) -> str | None:
     """Fixed parameter that makes the curve impossible, or None."""
     if key == "points" and params.get("t_warm", 15.0) <= params.get("t_cold", -10.0):
         return "t_warm"
+    if key == "points" and params.get("vl_cold", 45.0) < params.get("vl_warm", 28.0):
+        return "vl_cold"
     if key == "buderus" and params.get("t_design", -10.0) > MAX_T_DESIGN:
         return "t_design"
     return None

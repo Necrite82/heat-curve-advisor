@@ -124,14 +124,14 @@ def test_history_is_remembered_beyond_the_recorder():
 @pytest.mark.parametrize(
     ("unit", "expected"),
     [
-        ("EURct/kWh", (0.01, True)),
-        ("ct./kWh", (0.01, True)),
-        ("c€/kWh", (0.01, True)),
-        ("snt/kWh", (0.01, True)),
-        ("EUR/Smc", (1.0, False)),
-        ("EUR/t", (0.001, False)),
-        ("EUR/kWh", (1.0, True)),
-        ("CHF/kWh", (1.0, True)),
+        ("EURct/kWh", (0.01, "energy")),
+        ("ct./kWh", (0.01, "energy")),
+        ("c€/kWh", (0.01, "energy")),
+        ("snt/kWh", (0.01, "energy")),
+        ("EUR/Smc", (1.0, "volume")),
+        ("EUR/t", (0.001, "mass")),
+        ("EUR/kWh", (1.0, "energy")),
+        ("CHF/kWh", (1.0, "energy")),
         ("EUR/month", None),
     ],
 )

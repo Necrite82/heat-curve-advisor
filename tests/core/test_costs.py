@@ -71,10 +71,10 @@ def test_price_gap_uses_the_last_known_price():
 
 
 def test_price_units():
-    assert price_unit("EUR/kWh") == (1.0, True)
-    assert price_unit("ct/kWh") == (0.01, True)
-    assert price_unit("EUR/MWh") == (0.001, True)
-    assert price_unit("EUR/m³") == (1.0, False)
+    assert price_unit("EUR/kWh") == (1.0, "energy")
+    assert price_unit("ct/kWh") == (0.01, "energy")
+    assert price_unit("EUR/MWh") == (0.001, "energy")
+    assert price_unit("EUR/m³") == (1.0, "volume")
     assert price_unit(None) == (1.0, None)
     assert price_unit("EUR/month") is None
     assert parse_price("nan") is None

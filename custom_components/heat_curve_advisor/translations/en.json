@@ -125,10 +125,10 @@
           "fuel_factor": "Leave empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg; meters in kWh are used directly. The exact gas value is on your gas bill.",
           "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
           "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP.",
-          "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and €/h\".",
+          "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and cost per hour\".",
           "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set for the grid under Settings → Dashboards → Energy. Energy price per kWh only, without standing charge.",
           "price_entity": "Entity with the price per kWh (boilers: per m³, litre or kg), e.g. from Tibber, Octopus or your own sensor.",
-          "price_fixed": "Per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
+          "price_fixed": "In your currency per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
           "fixed_costs": "Standing charge, meter fee or grid fee flat rate if the heating has its own meter. Shown separately, never included in the kWh price.",
           "pv_share": "Uses grid import, PV and battery from the Energy dashboard: only the grid share costs money."
         }
@@ -187,7 +187,11 @@
       "no_statistics": "This sensor has no long-term statistics (state_class missing). Nothing can be analysed without statistics – choose a sensor with statistics or add the state_class.",
       "unknown_entity": "This entity does not exist (any more).",
       "already_used": "Another entry already analyses this circuit (this flow target).",
-      "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the design outdoor temperature at most 10 °C."
+      "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the flow when cold at least as high as when warm, and the design outdoor temperature at most 10 °C.",
+      "required": "Please fill this in – the chosen price source needs it.",
+      "price_unit": "This unit is no price per kWh, m³, litre, kg or tonne.",
+      "room_no_statistics": "At least one selected sensor has no long-term statistics (state_class missing) or no longer exists. Please select only sensors with statistics.",
+      "rooms_required": "Please select at least one room."
     },
     "abort": {
       "already_configured": "There is already a Heat Curve Advisor for this heating circuit (this flow target).",
@@ -332,10 +336,10 @@
           "fuel_factor": "Leave empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg; meters in kWh are used directly. The exact gas value is on your gas bill.",
           "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
           "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP.",
-          "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and €/h\".",
+          "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and cost per hour\".",
           "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set for the grid under Settings → Dashboards → Energy. Energy price per kWh only, without standing charge.",
           "price_entity": "Entity with the price per kWh (boilers: per m³, litre or kg), e.g. from Tibber, Octopus or your own sensor.",
-          "price_fixed": "Per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
+          "price_fixed": "In your currency per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
           "fixed_costs": "Standing charge, meter fee or grid fee flat rate if the heating has its own meter. Shown separately, never included in the kWh price.",
           "pv_share": "Uses grid import, PV and battery from the Energy dashboard: only the grid share costs money."
         }
@@ -458,11 +462,15 @@
       "no_statistics": "This sensor has no long-term statistics (state_class missing). Nothing can be analysed without statistics – choose a sensor with statistics or add the state_class.",
       "unknown_entity": "This entity does not exist (any more).",
       "already_used": "Another entry already analyses this circuit (this flow target).",
-      "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the design outdoor temperature at most 10 °C.",
+      "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the flow when cold at least as high as when warm, and the design outdoor temperature at most 10 °C.",
       "same_night": "Start and end of the night must differ.",
       "not_in_rooms": "A selected room is not analysed (any more). Please choose rooms from the room list only.",
       "two_rooms": "Please choose at least two rooms for writing.",
-      "stop_out_of_range": "The target entity does not allow this value."
+      "stop_out_of_range": "The target entity does not allow this value.",
+      "required": "Please fill this in – the chosen price source needs it.",
+      "price_unit": "This unit is no price per kWh, m³, litre, kg or tonne.",
+      "room_no_statistics": "At least one selected sensor has no long-term statistics (state_class missing) or no longer exists. Please select only sensors with statistics.",
+      "rooms_required": "Please select at least one room."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
@@ -608,7 +616,7 @@
     },
     "virtual_stale": {
       "title": "Virtual room temperature not written",
-      "description": "For more than 2 hours no plausible room sensor reported, so nothing was written and the stop value (if configured) was sent. Check the room sensors."
+      "description": "Fewer than two of the selected rooms currently report a plausible value that is less than 2 hours old. So nothing is written; the stop value (if configured) was sent. Check the room sensors."
     },
     "virtual_write_failed": {
       "title": "Writing the virtual room temperature failed",
@@ -644,7 +652,15 @@
     },
     "price_unit": {
       "title": "Unit of the price cannot be used",
-      "description": "The unit \"{unit}\" of `{entity}` is no price per kWh, m³, litre, kg or tonne. Until this is fixed no costs are booked. Please choose another price entity or a fixed price in the settings."
+      "description": "The unit \"{unit}\" of `{entity}` is no price that fits the unit of the meter ({meter}). Until this is fixed no costs are booked. Prices per kWh, m³, litre, kg or tonne can be used. Please choose another price entity or a fixed price in the settings."
+    },
+    "virtual_release_failed": {
+      "title": "Earlier target of the virtual room temperature not released",
+      "description": "`{entity}` still holds a value of the automatic mode, and the stop value cannot be written: {error}. Check the entity and the connection to your controller, or set the value there yourself. The integration keeps trying every 5 minutes."
+    },
+    "price_missing": {
+      "title": "No price for more than a day",
+      "description": "`{entity}` has shown no price for more than 24 hours. Until it does, no costs are booked. Once the price is back, the missing hours (up to 7 days) are added. If the entity no longer exists, please choose another price source in the settings."
     }
   },
   "exceptions": {

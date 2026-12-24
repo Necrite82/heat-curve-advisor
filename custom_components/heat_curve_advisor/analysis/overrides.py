@@ -42,6 +42,34 @@ def merge_history(
     return merged, dict(sorted(keep.items()))
 
 
+# Points remembered per parameter (a very busy automation must not grow it).
+MAX_POINTS = 2000
+
+
+def merge_points(
+    stored: dict[str, float], fresh: list[tuple[datetime, float]], start: datetime
+) -> tuple[list[tuple[datetime, float]], dict[str, float]]:
+    """Value changes known from earlier plus those found now: (all, to be stored).
+
+    A value that has not changed for 10 days is no longer in the state history,
+    so the next change would show no "before" and go unnoticed.
+    """
+    first = fresh[0][0].timestamp() if fresh else float("inf")
+    points = {float(ts): value for ts, value in stored.items() if float(ts) < first}
+    points.update((ts.timestamp(), value) for ts, value in fresh)
+    out: list[tuple[float, float]] = []
+    for ts, value in sorted(points.items()):
+        if ts <= start.timestamp():
+            out = []  # only the value valid at the start matters
+        if not out or out[-1][1] != value:
+            out.append((ts, value))
+    out = out[-MAX_POINTS:]
+    return (
+        [(datetime.fromtimestamp(ts, start.tzinfo), value) for ts, value in out],
+        {str(ts): value for ts, value in out},
+    )
+
+
 def lasting_value(
     changes: Iterable[tuple[datetime, float | None]],
     start: datetime,
@@ -54,10 +82,31 @@ def lasting_value(
     not to one that was set an hour ago.
     """
     last: float | None = None
-    for run_start, run_end, value in _runs(changes, start, end):
-        if run_end - run_start >= min_stable:
+    runs = _runs(changes, start, end)
+    for i, (_, _, value) in enumerate(runs):
+        if _stable(runs, i, min_stable):
             last = value
     return last
+
+
+def _stable(runs: list[list], index: int, min_stable: timedelta) -> bool:
+    """The value lasted long enough, or is the usual one around short boosts.
+
+    With a boost in the morning and one in the evening the normal value never
+    lasts 12 h in one piece, but it applies most of the time.
+    """
+    run_start, run_end, value = runs[index]
+    if run_end - run_start >= min_stable:
+        return True
+    low, high = run_start - 3 * min_stable, run_end + 3 * min_stable
+    same = total = timedelta()
+    for start, end, other in runs:
+        length = min(end, high) - max(start, low)
+        if length > timedelta():
+            total += length
+            if other == value:
+                same += length
+    return same >= min_stable and same > total * 0.6
 
 
 def _runs(
@@ -86,8 +135,9 @@ def analyse_param_history(
     stable_changes: list[datetime] = []
     temporary: set[float] = set()
     previous: float | None = None
-    for run_start, run_end, value in _runs(changes, start, end):
-        if run_end - run_start >= min_stable:
+    runs = _runs(changes, start, end)
+    for i, (run_start, run_end, value) in enumerate(runs):
+        if _stable(runs, i, min_stable):
             if previous is not None and value != previous:
                 stable_changes.append(run_start)
             previous = value

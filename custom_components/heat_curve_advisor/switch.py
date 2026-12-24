@@ -8,7 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import STATE_ON, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -47,7 +47,7 @@ class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):
         await super().async_added_to_hass()
         self.async_on_remove(self._manager.add_listener(self._handle_manager))
         last = await self.async_get_last_state()
-        await self._manager.async_restore_enabled(None if last is None else last.state == STATE_ON)
+        await self._manager.async_restore_enabled(None if last is None else last.state)
 
     @callback
     def _handle_manager(self) -> None:

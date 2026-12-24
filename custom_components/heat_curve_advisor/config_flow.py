@@ -76,7 +76,7 @@ from .const import (
     EMITTERS,
     PRICE_SOURCES,
 )
-from .settings import circuit_taken, virtual_error
+from .settings import circuit_taken, lacks_statistics, price_errors, virtual_error
 
 # Fields of the circuit and the energy step (cleared when left empty).
 CIRCUIT_KEYS = [
@@ -114,6 +114,30 @@ ENERGY_KEYS = [
     CONF_FIXED_COSTS,
     CONF_PV_SHARE,
 ]
+
+# Why a saved setting is not written back.
+SKIP_REASONS = {
+    "de": {
+        "missing": "gibt es nicht mehr",
+        "unavailable": "gerade nicht erreichbar",
+        "invalid": "gesicherter Wert ist keine Zahl",
+        "unit_changed": "Einheit hat sich geändert",
+        "out_of_range": "außerhalb des erlaubten Bereichs",
+        "option_missing": "Auswahl gibt es nicht mehr",
+        "changed_since_preview": "wurde inzwischen geändert",
+        "virtual_target": "wird von der Automatik beschrieben, keine Einstellung",
+    },
+    "en": {
+        "missing": "no longer exists",
+        "unavailable": "not reachable right now",
+        "invalid": "the saved value is not a number",
+        "unit_changed": "the unit has changed",
+        "out_of_range": "outside the allowed range",
+        "option_missing": "this option no longer exists",
+        "changed_since_preview": "has been changed meanwhile",
+        "virtual_target": "written by automatic mode, not a setting",
+    },
+}
 
 TEMP_SENSOR = selector.EntitySelector(
     selector.EntitySelectorConfig(domain="sensor", device_class="temperature")
@@ -264,9 +288,28 @@ class _FlowBase:
             state = self.hass.states.get(entity_id)
             if state is None:
                 errors[key] = "unknown_entity"
-            elif not state.attributes.get("state_class"):
+            elif lacks_statistics(state):
                 errors[key] = "no_statistics"
         return errors
+
+    def _check_energy(self) -> dict[str, str]:
+        """The chosen price source needs its entity or number."""
+        return price_errors(
+            self.hass,
+            self._data.get(CONF_PRICE_SOURCE, "energy"),
+            self._data.get(CONF_PRICE_ENTITY),
+            self._data.get(CONF_PRICE_FIXED),
+        )
+
+    def _check_rooms(self, selected: list[str]) -> dict[str, str]:
+        """At least one room, all of them with long-term statistics."""
+        if not selected:
+            return {CONF_ROOMS: "rooms_required"}
+        for entity_id in selected:
+            state = self.hass.states.get(entity_id)
+            if state is None or lacks_statistics(state):
+                return {CONF_ROOMS: "room_no_statistics"}
+        return {}
 
     def _clean(self, user_input: dict[str, Any], keys: list[str]) -> None:
         """Store input; drop optional fields that were cleared."""
@@ -340,7 +383,9 @@ class _FlowBase:
                 _opt(CONF_COMPRESSOR, self._value(CONF_COMPRESSOR)): COMPRESSOR_ENTITY,
                 _opt(CONF_SUN, self._value(CONF_SUN)): SUN_SENSOR,
                 _opt(CONF_FUEL, self._value(CONF_FUEL)): FUEL_METER,
-                _opt(CONF_FUEL_FACTOR, self._data.get(CONF_FUEL_FACTOR)): _number(0.1, 20, 0.01),
+                _opt(CONF_FUEL_FACTOR, self._data.get(CONF_FUEL_FACTOR)): _number(
+                    0.001, 10000, "any"
+                ),
                 _opt(CONF_FUEL_EFFICIENCY, self._data.get(CONF_FUEL_EFFICIENCY)): _number(
                     0.5, 1.1, 0.01
                 ),
@@ -368,7 +413,7 @@ class _FlowBase:
             {
                 vol.Required(
                     CONF_ROOM_TARGET, default=room.get(CONF_ROOM_TARGET, DEFAULT_ROOM_TARGET)
-                ): _number(15, 26, 0.5, UnitOfTemperature.CELSIUS),
+                ): _number(10, 28, 0.5, UnitOfTemperature.CELSIUS),
                 vol.Required(CONF_ROOM_WEIGHT, default=room.get(CONF_ROOM_WEIGHT, 1)): _number(
                     0, 3, 1
                 ),
@@ -489,12 +534,16 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
     async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 4: energy meters and status entities."""
         keys = ENERGY_KEYS
+        errors: dict[str, str] = {}
         if user_input is not None:
             self._clean(user_input, keys)
-            return await self.async_step_rooms()
+            errors = self._check_energy()
+            if not errors:
+                return await self.async_step_rooms()
         return self.async_show_form(
             step_id="energy",
             data_schema=self._schema_energy(),
+            errors=errors,
             description_placeholders={
                 "hints": self._hints(
                     [CONF_HEAT_HEATING, CONF_ELEC_HEATING, CONF_HEAT_DHW, CONF_ELEC_DHW]
@@ -504,10 +553,15 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
 
     async def async_step_rooms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 5: room sensors."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._start_rooms(user_input[CONF_ROOMS])
-            return await self.async_step_room()
-        return self.async_show_form(step_id="rooms", data_schema=self._schema_rooms())
+            errors = self._check_rooms(user_input[CONF_ROOMS])
+            if not errors:
+                self._start_rooms(user_input[CONF_ROOMS])
+                return await self.async_step_room()
+        return self.async_show_form(
+            step_id="rooms", data_schema=self._schema_rooms(), errors=errors
+        )
 
     async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 6 (per room): target, weight, extra heat source."""
@@ -642,24 +696,30 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
 
     async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Energy meters."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._clean(
-                user_input,
-                ENERGY_KEYS,
-            )
-            return await self.async_step_init()
+            self._clean(user_input, ENERGY_KEYS)
+            errors = self._check_energy()
+            if not errors:
+                return await self.async_step_init()
         return self.async_show_form(
             step_id="energy",
             data_schema=self._schema_energy(),
+            errors=errors,
             description_placeholders={"hints": ""},
         )
 
     async def async_step_rooms(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Room sensors."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._start_rooms(user_input[CONF_ROOMS])
-            return await self.async_step_room()
-        return self.async_show_form(step_id="rooms", data_schema=self._schema_rooms())
+            errors = self._check_rooms(user_input[CONF_ROOMS])
+            if not errors:
+                self._start_rooms(user_input[CONF_ROOMS])
+                return await self.async_step_room()
+        return self.async_show_form(
+            step_id="rooms", data_schema=self._schema_rooms(), errors=errors
+        )
 
     async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Per room settings."""
@@ -810,6 +870,11 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         """Undo the last restore - only after explicit confirmation."""
         return await self._restore_step("undo_restore", "pre_restore", user_input)
 
+    def _reasons(self, problems: dict[str, str]) -> str:
+        """List of entities that are not restored, with the reason in words."""
+        texts = SKIP_REASONS["de" if self.hass.config.language == "de" else "en"]
+        return "\n".join(f"- {k}: {texts.get(v, v)}" for k, v in problems.items()) or "-"
+
     async def _restore_step(
         self, step_id: str, source: str, user_input: dict[str, Any] | None
     ) -> ConfigFlowResult:
@@ -826,7 +891,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 done, skipped, failed = await coordinator.async_restore(self._restore_plan)
                 self._restore_result = (
                     "\n".join(f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in done) or "-",
-                    "\n".join(f"- {k}: {v}" for k, v in {**skipped, **failed}.items()) or "-",
+                    self._reasons({**skipped, **failed}),
                 )
                 return await self.async_step_restore_result()
         actions, skipped = coordinator.plan_restore(source)
@@ -843,7 +908,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                     f"- {a.entity_id}: {a.current} -> {a.baseline}" for a in actions
                 )
                 or "-",
-                "skipped": "\n".join(f"- {k}: {v}" for k, v in skipped.items()) or "-",
+                "skipped": self._reasons(skipped),
             },
         )
 

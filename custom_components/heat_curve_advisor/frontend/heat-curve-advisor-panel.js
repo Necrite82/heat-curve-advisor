@@ -43,7 +43,14 @@ const TXT = {
     observingText: "Du hast die Kurve kürzlich geändert. Der Assistent beobachtet die Wirkung, bevor er wieder etwas empfiehlt.",
     insufficient: "Noch zu wenig Daten",
     roomLevel: "Einzelnen Raum prüfen",
-    roomText: "Nur „{r}“ ist zu kühl, die anderen Räume passen. Erst das Ventil weiter öffnen oder den Heizkörper prüfen – die Kurve bleibt.",
+    roomText: "Nur „{r}“ ist zu kühl. Erst dort das Ventil weiter öffnen oder den Heizkörper prüfen – die Kurve bleibt.",
+    roomWarmTitle: "Einzelne Räume zu warm",
+    roomWarmText: "Wärmer als gewünscht: {r}. Eine niedrigere Kurve würde andere Räume zu kühl machen. Besser dort das Ventil oder den Thermostatkopf weiter schließen – die Kurve bleibt.",
+    coolTitle: "Zu kühle Räume",
+    coolText: "Diese Räume liegen mehr als 0,5 K unter deinem Wunsch. Dort Ventil bzw. Thermostatkopf weiter öffnen oder den Heizkörper prüfen.",
+    mismatch: "Achtung: Die eingestellten Kurvenwerte und der gemessene Vorlauf liegen weit auseinander. Bitte Heizkurven-Art und Werte in den Einstellungen prüfen.",
+    starting: "Der Heizkurven-Assistent startet gerade oder konnte nicht geladen werden. Diese Seite versucht es gleich noch einmal; bleibt es dabei, siehe Einstellungen → Geräte & Dienste.",
+    tooWarmData: "zu warm für die Auswertung (Ofen, Sonne, Fühler?)",
     parallel: "Kurve parallel verschieben",
     steeper: "Kurve steiler stellen",
     flatter: "Kurve flacher stellen",
@@ -143,7 +150,14 @@ const TXT = {
     observingText: "You changed the curve recently. The advisor watches the effect before recommending anything new.",
     insufficient: "Not enough data yet",
     roomLevel: "Check one room",
-    roomText: "Only “{r}” is too cool, the other rooms are fine. Open its valve further or check its radiator first – the curve stays.",
+    roomText: "Only “{r}” is too cool. Open its valve further or check its radiator first – the curve stays.",
+    roomWarmTitle: "Some rooms too warm",
+    roomWarmText: "Warmer than wanted: {r}. A lower curve would make other rooms too cool. Better close the valve or thermostatic head there a little – the curve stays.",
+    coolTitle: "Rooms too cool",
+    coolText: "These rooms are more than 0.5 K below your target. Open the valve or thermostatic head there further or check the radiator.",
+    mismatch: "Attention: the configured curve values and the measured flow temperature are far apart. Please check the curve type and values in the settings.",
+    starting: "The Heat Curve Advisor is starting or could not be loaded. This page tries again in a moment; if it stays like this, see Settings → Devices & services.",
+    tooWarmData: "too warm to be analysed (stove, sun, sensor?)",
     parallel: "Shift the curve", steeper: "Make the curve steeper", flatter: "Make the curve flatter",
     tooCold: "On average the rooms are too cool.",
     tooWarm: "On average the rooms are warmer than needed – you can save here.",
@@ -321,6 +335,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
+    if (this._view) this._view.hass = h;
     if (first) this._load();
     else if (this._tab === "overview") this._renderLive();
   }
@@ -330,7 +345,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     this._timer = setInterval(() => { if (this._hass) this._load(true); }, 300000);
     if (this._hass && this._data) this._load(true); // shown again after a while
   }
-  disconnectedCallback() { clearInterval(this._timer); this._ro?.disconnect(); }
+  disconnectedCallback() { clearInterval(this._timer); clearTimeout(this._retry); this._ro?.disconnect(); }
   get t() { return TXT[(this._hass?.language || "en").startsWith("de") ? "de" : "en"]; }
   num(v, d = 1) { return v == null ? "–" : Number(v).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: d, maximumFractionDigits: d }); }
   // `background`: not asked for by the user, so never redraw a form being edited.
@@ -340,9 +355,14 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     catch (e) { data = { entries: [], error: String(e?.message || e) }; }
     const shown = this.e;
     const now = data.entries.find((y) => y.entry_id === shown?.entry_id);
-    // Connection lost or entry reloading: keep what is shown, the next load follows.
-    if (background && shown && !now) return;
+    // Connection lost or entry reloading: keep what is shown and try again soon.
+    clearTimeout(this._retry);
+    if (now || !shown) this._seenAt = Date.now();
+    const away = !!(data.error || data.not_loaded);
+    if (away && (!shown || !now)) this._retry = setTimeout(() => this._load(true), 4000);
+    if (shown && !now && away && (background || Date.now() - (this._seenAt || 0) < 60000)) return;
     this._data = data;
+    if (!this.e) this._view = null;
     if (background && this._tab === "settings" && this._view) return;
     // Values being tried out stay, unless the curve itself has changed.
     if (!background || JSON.stringify(now?.curve?.params) !== JSON.stringify(shown?.curve?.params)) this._what = null;
@@ -373,7 +393,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const admin = !!this._hass.user?.is_admin;
     if (!admin) this._tab = "overview";
     const tabs = admin && e ? `<div class="tabs" role="tablist"><button role="tab" id="tabO" aria-selected="${this._tab === "overview"}">${esc(t.tabOverview)}</button><button role="tab" id="tabS" aria-selected="${this._tab === "settings"}">${esc(t.tabSettings)}</button></div>` : "";
-    const content = !e ? `<p>${esc(this._data?.error || t.none)}</p>` : this._tab === "settings" ? `<div id="sx"></div>` : this._body(e);
+    const content = !e ? `<p>${esc(this._data?.error || (this._data?.not_loaded ? t.starting : t.none))}</p>` : this._tab === "settings" ? `<div id="sx"></div>` : this._body(e);
     this.shadowRoot.innerHTML = `<style>${CSS}${SETTINGS_CSS}</style>
       <div class="bar"><ha-menu-button></ha-menu-button><span class="t">${esc(t.title)}</span>${tabs}${sel}<button id="refresh" title="${esc(t.refresh)}" aria-label="${esc(t.refresh)}"><span class="ic">↻</span> <span class="lb">${esc(t.refresh)}</span></button></div>
       <div class="wrap">${content}</div>`;
@@ -406,8 +426,9 @@ class HeatCurveAdvisorPanel extends HTMLElement {
 
   // Rooms too cool and too warm at the same time: valves, not the curve.
   _dist(r) {
-    if (!r?.cool_rooms?.length || !r?.warm_rooms?.length) return "";
     const t = this.t, li = (xs) => xs.map((x) => `<li>${esc(x)}</li>`).join("");
+    if (r?.reasons?.includes("cool_rooms")) return `<div class="dist"><b>${esc(t.coolTitle)}</b><p>${esc(t.coolText)}</p><ul>${li(r.cool_rooms || [])}</ul></div>`;
+    if (!r?.cool_rooms?.length || !r?.warm_rooms?.length) return "";
     return `<div class="dist"><b>${esc(t.distTitle)}</b><p>${esc(t.distText)}</p>
       <div class="distcols"><div><span class="k">${esc(t.distCool)}</span><ul>${li(r.cool_rooms)}</ul></div><div><span class="k">${esc(t.distWarm)}</span><ul>${li(r.warm_rooms)}</ul></div></div></div>`;
   }
@@ -453,11 +474,13 @@ class HeatCurveAdvisorPanel extends HTMLElement {
         <details><summary>${esc(t.why)}</summary><p>${esc(settleH ? fill(t.settleHint, { n: days, h: p.needed }) : t.learnHint)}</p></details>
         ${b ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
     }
-    const dist = this._dist(r);
+    const dist = this._dist(r) + (r.reasons?.includes("curve_mismatch") ? `<p class="mute">${esc(t.mismatch)}</p>` : "");
+    const uneven = !!(r.cool_rooms?.length || r.warm_rooms?.length);
     if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(r.reasons?.includes("pending_change") ? t.pendingText : t.observingText)}</p>`;
     if (r.status === "flow_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.flowLimit)}</h2><p>${esc(t.flowLimitText)}</p>${dist}`;
     if (r.status === "param_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.paramLimit)}</h2><p>${esc(t.paramLimitText)}</p>${dist}`;
-    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(!dist && r.reasons?.includes("below_step") ? t.okStep : t.ok)}</h2><p>${esc(dist ? t.okTextDist : r.reasons?.includes("below_step") ? t.okTextStep : t.okText)}</p>${dist}`;
+    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(!uneven && r.reasons?.includes("below_step") ? t.okStep : t.ok)}</h2><p>${esc(uneven ? t.okTextDist : r.reasons?.includes("below_step") ? t.okTextStep : t.okText)}</p>${dist}`;
+    if (r.status === "room_level" && r.reasons?.includes("warm_rooms")) return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomWarmTitle)}</h2><p>${esc(fill(t.roomWarmText, { r: (r.warm_rooms?.length ? r.warm_rooms : [r.room]).join(", ") }))}</p>${dist}`;
     if (r.status === "room_level") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomLevel)}</h2><p>${esc(fill(t.roomText, { r: r.room }))}</p>${dist}`;
     const keys = Object.keys(e.curve.params || {}).filter((k) => (e.curve.free || []).some((f) => f.key === k));
     const rows = keys.map((k) => {
@@ -616,7 +639,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const share = c.share_last_hour ?? 1;
     const unit = c.unit || "";
     const tiles = [];
-    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null ? fill(t.nowSub, { p: this.money(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) + (share < 0.995 ? t.gridRest : "") : "") : ""]);
+    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null && c.power_costs !== false ? fill(t.nowSub, { p: this.money(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) + (share < 0.995 ? t.gridRest : "") : "") : ""]);
     const h = c.today_heating, w = c.today_dhw;
     if (h != null || w != null) tiles.push([`${this.num((h || 0) + (w || 0), 1)} ${unit}`, t.today, fill(t.heatDhw, { h: this.num(h ?? 0, 1), w: this.num(w ?? 0, 1) })]);
     if (c.configured) {
@@ -654,7 +677,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     r.getElementById("rooms").innerHTML = e.rooms.map((x) => {
       const v = this.state(x.entity_id), d = v == null ? null : v - x.target;
       const badge = x.extra_heat ? t.extraHeat : x.bottleneck ? t.bottleneck : "";
-      const cold = x.deviation_cold != null ? ` · ${x.deviation_cold > 0 ? "+" : ""}${this.num(x.deviation_cold)} K @ ${this.num(x.judged_at, 0)} °C` : ` · ${t.noData}`;
+      const cold = x.deviation_cold != null ? ` · ${x.deviation_cold > 0 ? "+" : ""}${this.num(x.deviation_cold)} K @ ${this.num(x.judged_at, 0)} °C` : ` · ${x.ignored ? t.tooWarmData : t.noData}`;
       const [bg, fg] = col(d);
       return `<div class="room${x.bottleneck ? " low" : ""}" style="background:${bg};color:${fg}"><div class="rh"><small>${esc(x.name)}</small>${badge ? `<span class="badge">${esc(badge)}</span>` : ""}</div><b>${v == null ? "–" : this.num(v)} °C</b><em>${esc(fill(t.wish, { s: this.num(x.target) }))}${esc(cold)}</em></div>`;
     }).join("");

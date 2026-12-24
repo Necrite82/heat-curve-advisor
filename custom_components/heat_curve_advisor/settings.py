@@ -13,13 +13,14 @@ from typing import Any
 
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import STATE_UNAVAILABLE
+from homeassistant.core import HomeAssistant, State, callback
 import voluptuous as vol
 
 from .analysis.baseline import same_value
-from .analysis.costs import price_unit
+from .analysis.costs import parse_price, price_unit
 from .analysis.curves import MODELS, curve_error
-from .analysis.sources import HEAT_SOURCES
+from .analysis.sources import FUEL_FACTORS, HEAT_SOURCES
 from .const import (
     CONF_ADVICE,
     CONF_COMPRESSOR,
@@ -89,6 +90,7 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
         "fuel": [],
         "power": [],
         "price": [],
+        "curve": [],
     }
     for state in hass.states.async_all():
         domain = state.domain
@@ -127,13 +129,23 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
             out["price"].append(item)
         elif domain == "sensor" and (
             attrs.get("device_class") in ("gas", "volume", "weight")
-            or attrs.get("unit_of_measurement") in ("m³", "L", "kg")
+            or attrs.get("unit_of_measurement") in FUEL_FACTORS
         ):
             out["fuel"].append(item)
         elif domain in ("binary_sensor", "switch", "input_boolean"):
             out["flag"].append(item)
         elif domain in ("number", "input_number"):
             out["number"].append(item)
+        # Pickers that take entities of several groups.
+        if domain in ("number", "input_number") or (
+            domain == "sensor"
+            and attrs.get("unit_of_measurement") in (None, "", "°C", "°F", "K")
+            and parse_price(state.state) is not None
+        ):
+            out["curve"].append(item)
+        if domain == "sensor" and attrs.get("device_class") == "energy":
+            out["sun"].append(item)
+            out["fuel"].append(item)
     for items in out.values():
         items.sort(key=lambda x: x["name"].lower())
     return out
@@ -195,6 +207,28 @@ def virtual_error(
     return None
 
 
+def lacks_statistics(state: State) -> bool:
+    """A sensor without long-term statistics (unknown while it is unavailable)."""
+    return state.state != STATE_UNAVAILABLE and not state.attributes.get("state_class")
+
+
+def price_errors(
+    hass: HomeAssistant, source: str, entity_id: str | None, fixed: float | None
+) -> dict[str, str]:
+    """What is missing or wrong for the chosen price source."""
+    if source == "fixed" and fixed is None:
+        return {CONF_PRICE_FIXED: "required"}
+    if source != "entity":
+        return {}
+    if not entity_id:
+        return {CONF_PRICE_ENTITY: "required"}
+    state = hass.states.get(entity_id)
+    if state is None:
+        return {CONF_PRICE_ENTITY: "unknown_entity"}
+    unit = state.attributes.get("unit_of_measurement")
+    return {} if price_unit(unit) else {CONF_PRICE_ENTITY: "price_unit"}
+
+
 def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
     """Check a complete configuration. Returns (cleaned config, errors by field)."""
     errors: dict[str, str] = {}
@@ -229,6 +263,8 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
         v = entity(key, conf.get(key), ("sensor",))
         if v:
             out[key] = v
+            if key in SENSOR_TEMP and lacks_statistics(hass.states.get(v)):  # type: ignore[arg-type]
+                errors[key] = "no_statistics"
     for key in REQUIRED:
         if key not in out and key not in errors:
             errors[key] = "required"
@@ -297,7 +333,7 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     fuel = entity(CONF_FUEL, conf.get(CONF_FUEL), ("sensor",))
     if fuel:
         out[CONF_FUEL] = fuel
-    for key, low, high in ((CONF_FUEL_FACTOR, 0.1, 20), (CONF_FUEL_EFFICIENCY, 0.5, 1.1)):
+    for key, low, high in ((CONF_FUEL_FACTOR, 0.001, 10000), (CONF_FUEL_EFFICIENCY, 0.5, 1.1)):
         v = number(key, conf.get(key), low, high)
         if v is not None:
             out[key] = v
@@ -309,22 +345,23 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
         errors[CONF_PRICE_SOURCE] = "invalid"
         price_source = "energy"
     out[CONF_PRICE_SOURCE] = price_source
+    # Values of a price source that is not chosen are hidden on the page: an
+    # outdated one is dropped instead of blocking every save.
+    chosen = set(errors)
     price_entity = entity(
         CONF_PRICE_ENTITY, conf.get(CONF_PRICE_ENTITY), ("sensor", "input_number", "number")
     )
-    if price_entity:
-        out[CONF_PRICE_ENTITY] = price_entity
-        state = hass.states.get(price_entity)
-        unit = state.attributes.get("unit_of_measurement") if state else None
-        if price_source == "entity" and price_unit(unit) is None:
-            errors[CONF_PRICE_ENTITY] = "price_unit"
-    elif price_source == "entity" and CONF_PRICE_ENTITY not in errors:
-        errors[CONF_PRICE_ENTITY] = "required"
     price_fixed = number(CONF_PRICE_FIXED, conf.get(CONF_PRICE_FIXED), 0, 50)
-    if price_fixed is not None:
-        out[CONF_PRICE_FIXED] = price_fixed
-    elif price_source == "fixed":
-        errors[CONF_PRICE_FIXED] = "required"
+    for key, source_name, value in (
+        (CONF_PRICE_ENTITY, "entity", price_entity),
+        (CONF_PRICE_FIXED, "fixed", price_fixed),
+    ):
+        if price_source != source_name and key in set(errors) - chosen:
+            del errors[key]
+        elif value is not None:
+            out[key] = value
+    for key, error in price_errors(hass, price_source, price_entity, price_fixed).items():
+        errors.setdefault(key, error)
     fixed_costs = number(CONF_FIXED_COSTS, conf.get(CONF_FIXED_COSTS), 0, 1000)
     if fixed_costs is not None:
         out[CONF_FIXED_COSTS] = fixed_costs
@@ -338,6 +375,8 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
         v = entity(f"rooms.{entity_id}", entity_id, ("sensor",))
         if not v:
             continue
+        if lacks_statistics(hass.states.get(v)):  # type: ignore[arg-type]
+            errors[f"rooms.{v}"] = "no_statistics"
         rooms[v] = {
             "name": str(room.get("name") or v),
             CONF_ROOM_TARGET: number(f"rooms.{v}.target", room.get(CONF_ROOM_TARGET), 10, 28, 21.0),
@@ -408,7 +447,12 @@ async def ws_applied(
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
-    ok = await entry.runtime_data.async_applied(msg["params"])
+    coordinator = entry.runtime_data
+    if coordinator.typed_params(msg["params"]) and not connection.user.is_admin:
+        # Taking them over changes the settings.
+        connection.send_error(msg["id"], websocket_api.ERR_UNAUTHORIZED, "Administrators only")
+        return
+    ok = await coordinator.async_applied(msg["params"])
     connection.send_result(msg["id"], {"applied": ok})
 
 
@@ -471,7 +515,7 @@ def ws_update(
         connection.send_result(msg["id"], {"saved": False, "errors": errors})
         return
     hass.config_entries.async_update_entry(entry, options=conf)
-    connection.send_result(msg["id"], {"saved": True, "errors": {}})
+    connection.send_result(msg["id"], {"saved": True, "errors": {}, "config": conf})
 
 
 @websocket_api.websocket_command(

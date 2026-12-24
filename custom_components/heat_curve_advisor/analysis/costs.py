@@ -68,16 +68,34 @@ _ENERGY = {
     "mj": 3.6,
     "gj": 0.0036,
     "therm": 1 / 29.3071,
+    "mcal": 1 / 1.163,
+    "gcal": 1 / 1163,
 }
-# per m³ (also "standard" m³), litre or kg
-_FUEL_UNITS = {"m³": 1.0, "m3": 1.0, "smc": 1.0, "sm³": 1.0, "l": 1.0, "kg": 1.0, "t": 0.001}
+# Amounts of fuel: (kind, size in m³ or kg)
+_AMOUNTS = {
+    "m³": ("volume", 1.0),
+    "m3": ("volume", 1.0),
+    "smc": ("volume", 1.0),
+    "sm³": ("volume", 1.0),
+    "l": ("volume", 0.001),
+    "100l": ("volume", 0.1),
+    "100 l": ("volume", 0.1),
+    "ft³": ("volume", 0.0283168),
+    "ccf": ("volume", 2.83168),
+    "mcf": ("volume", 28.3168),
+    "gal": ("volume", 0.00378541),
+    "kg": ("mass", 1.0),
+    "g": ("mass", 0.001),
+    "t": ("mass", 1000.0),
+    "lb": ("mass", 0.453592),
+}
 
 
-def price_unit(unit: str | None) -> tuple[float, bool | None] | None:
-    """(factor to currency per kWh or fuel unit, is it per energy?) of a price unit.
+def price_unit(unit: str | None) -> tuple[float, str | None] | None:
+    """(factor to currency per kWh, m³ or kg, kind of amount) of a price unit.
 
-    "EUR/kWh" -> (1, True), "ct/kWh" -> (0.01, True), "EUR/MWh" -> (0.001, True),
-    "EUR/m³" -> (1, False), "EUR/t" -> (0.001, False). Without a "/"
+    "EUR/kWh" -> (1, "energy"), "ct/kWh" -> (0.01, "energy"),
+    "EUR/m³" -> (1, "volume"), "EUR/t" -> (0.001, "mass"). Without a "/"
     (e.g. a number helper) the value is taken as it is: (1, None). Returns None
     if the unit is no price per amount.
     """
@@ -91,10 +109,29 @@ def price_unit(unit: str | None) -> tuple[float, bool | None] | None:
     if not slash:
         return factor, None
     if amount in _ENERGY:
-        return factor * _ENERGY[amount], True
-    if amount in _FUEL_UNITS:
-        return factor * _FUEL_UNITS[amount], False
+        return factor * _ENERGY[amount], "energy"
+    if amount in _AMOUNTS:
+        kind, size = _AMOUNTS[amount]
+        return factor / size, kind
     return None
+
+
+def price_for_meter(unit: str | None, meter_unit: str | None) -> tuple[float, bool] | None:
+    """(factor to currency per kWh or per meter unit, is it per kWh?) or None.
+
+    A price per litre fits a meter in m³ (converted), but not one in kg or kWh.
+    A price without an amount is taken per unit of the meter.
+    """
+    found = price_unit(unit)
+    if found is None:
+        return None
+    factor, kind = found
+    if kind is None or kind == "energy":
+        return factor, kind == "energy"
+    if meter_unit is None:
+        return factor, False  # meter not known yet: nothing to book either
+    meter_kind, size = _AMOUNTS.get(meter_unit.strip().lower(), (None, 0.0))
+    return (factor * size, False) if meter_kind == kind else None
 
 
 def parse_price(state: object) -> float | None:

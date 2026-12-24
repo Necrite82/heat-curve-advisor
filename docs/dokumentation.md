@@ -75,6 +75,7 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 
 - Die Auswertung läuft einmal pro Stunde (kurz nach jeder vollen Stunde) auf der stündlichen Langzeitstatistik. Der Button **Jetzt neu berechnen** startet sie sofort.
 - Kosten werden je **abgeschlossener Stunde** mit dem Preis dieser Stunde festgeschrieben; ein späterer Preis- oder Anbieterwechsel ändert die Vergangenheit nie.
+- Räume, die fast immer wärmer sind als „ignorieren über“, zählen nicht mit und sind auf der Seite so gekennzeichnet.
 - Die Seite lädt alle 5 Minuten neu; Live-Werte (jetzt, Raumtemperaturen) sofort.
 
 ## Empfehlung umsetzen
@@ -82,15 +83,18 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 - Stelle die neuen Werte an der Heizung ein und drücke auf der Seite **Erledigt – ich habe es eingestellt**. Eingetippte Kurvenwerte (ohne Entität) übernimmt die Seite dabei in die Einstellungen. Hast du etwas anderes eingestellt, trage es dort selbst ein.
 - Der Button **Ich habe die Heizkurve geändert** startet nur die Beobachtung und übernimmt keine Werte.
 - Eine Empfehlung ändert die Werte höchstens um einen sicheren Schritt (z. B. Auslegung 2 K, Anhebung 1 K) und kommt nur, wenn sie die Räume spürbar näher ans Ziel bringt.
+- „Zu kühle Räume“ / „Einzelne Räume zu warm“: Die Kurve bleibt, dort sind Ventil oder Thermostatkopf der richtige Hebel.
 - „Regler am Anschlag“: Die Kurvenwerte sind am Ende des Bereichs, den die Regelung zulässt.
 
 ## Virtueller Raumfühler: was beim Schreiben passiert
 
 - Geschrieben wird höchstens alle 5 Minuten und nur, wenn die Regelung den Wert noch nicht hat. Zeigt die Ziel-Entität etwas anderes (z. B. nach einem Neustart der Regelung), wird erneut geschrieben.
-- Der **Wert beim Stoppen** wird geschrieben, wenn du ausschaltest, keine zwei Räume mehr melden, die Integration neu lädt oder Home Assistant beendet wird. Klappt das nicht, wird es alle 5 Minuten wiederholt, auch nach einem Neustart. Solange steht eine Meldung unter Reparaturen.
+- Der **Wert beim Stoppen** wird geschrieben, wenn du ausschaltest, weniger als zwei Räume einen plausiblen und aktuellen Wert melden, die Integration neu lädt oder Home Assistant beendet wird. Klappt das nicht, wird es alle 5 Minuten wiederholt, auch nach einem Neustart. Solange steht eine Meldung unter Reparaturen.
 - Eine nicht verfügbare Ziel-Entität zählt als Fehler, nicht als geschrieben.
-- Antwortet die Regelung 30 Sekunden lang nicht, zählt das als Fehler.
+- Antwortet die Regelung 8 Sekunden lang nicht, zählt das als Fehler.
 - Nötig sind mindestens zwei Räume aus der Raumliste.
+- Kann die Ziel-Entität keine Raumtemperatur aufnehmen (Bereich passt nicht), wird nichts geschrieben und eine Meldung erscheint unter Reparaturen.
+- Wählst du ein anderes Ziel, wird das frühere erst freigegeben (Wert beim Stoppen). Klappt das nicht, gibt es dafür eine eigene Meldung; das neue Ziel wird trotzdem beschrieben.
 - Beim Zurücksetzen auf die Ausgangswerte bleibt die Ziel-Entität immer außen vor.
 
 ## Entitäten
@@ -111,21 +115,21 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 
 ## Beispiele
 
-Benachrichtigung bei einer neuen Empfehlung:
+Benachrichtigung bei einer neuen Empfehlung (die Entitäts-ID hängt vom Namen des Eintrags ab – bitte deine einsetzen):
 
 ```yaml
 automation:
   - alias: "Heizkurve: neue Empfehlung"
     triggers:
       - trigger: state
-        entity_id: sensor.heizkurven_assistent_empfehlung
+        entity_id: sensor.heat_curve_advisor_empfehlung
         to: "change"
     actions:
       - action: notify.notify
         data:
           message: >
-            Heizkurven-Assistent: {{ state_attr('sensor.heizkurven_assistent_empfehlung', 'parameters_old') }}
-            → {{ state_attr('sensor.heizkurven_assistent_empfehlung', 'parameters_new') }}
+            Heizkurven-Assistent: {{ state_attr('sensor.heat_curve_advisor_empfehlung', 'parameters_old') }}
+            → {{ state_attr('sensor.heat_curve_advisor_empfehlung', 'parameters_new') }}
 ```
 
 Heizkosten pro Tag in einer Statistik-Diagramm-Karte:
@@ -140,8 +144,9 @@ period: day
 
 ## Preise und Einheiten
 
-- Preis-Entitäten dürfen je kWh, Wh, MWh, MJ oder GJ sowie je m³, Liter, kg oder Tonne angegeben sein, in der Währung oder in Cent. Andere Einheiten (z. B. €/Monat) werden abgelehnt; ändert sich die Einheit später, steht eine Meldung unter Reparaturen.
-- Fällt der Preissensor aus, gilt der letzte bekannte Preis.
+- Preis-Entitäten dürfen je Energie (kWh, Wh, MWh, MJ, GJ …), Volumen (m³, Liter …) oder Gewicht (kg, Tonne) angegeben sein, in der Währung oder in Cent. Andere Einheiten (z. B. €/Monat) werden abgelehnt; ändert sich die Einheit später, steht eine Meldung unter Reparaturen.
+- Die Einheit des Preises muss zum Zähler passen: Bei einem Zähler in m³ wird ein Preis je kWh mit dem Heizwert umgerechnet.
+- Fällt der Preissensor aus, gilt bis zu 24 Stunden der letzte bekannte Preis. Danach wird nichts gebucht und eine Meldung erscheint; ist der Preis zurück, werden die fehlenden Stunden (bis zu 7 Tage) nachgetragen.
 - Bei mehreren Tarifen im Energie-Dashboard wird jede Stunde nach dem Bezug der Zähler gewichtet.
 
 ## Bekannte Grenzen
@@ -149,6 +154,8 @@ period: day
 - Seite und Parameter rechnen in °C, auch wenn Home Assistant auf °F steht; Sensoren und Entitäten in °F werden umgerechnet.
 - Home Assistant hebt Zustände standardmäßig nur 10 Tage auf. Vorübergehend verstellte Kurven und Warmwasser-/Abtauzeiten von **vor** der Installation sind deshalb nur so weit zurück erkennbar; ab der Installation merkt sich die Integration diese Stunden. Im Zweifel „Daten verwenden ab“ setzen.
 - Empfehlungen sind nur so gut wie die Raumfühler: Fühler an Wärmequellen, in der Sonne oder neben dem Kaminofen verfälschen das Ergebnis (solche Räume als „Fremdwärme“ markieren).
+- Thermostatköpfe können eine zu hohe Kurve verdecken: Sie drosseln, und die Räume wirken passend. Zum Einstellen der Kurve die Köpfe in den wichtigsten Räumen ganz öffnen.
+- Ein Gas- oder Ölzähler enthält auch das Warmwasser. Ohne eigenen Wärmezähler dafür ist der geschätzte Wärmeverlust zu hoch.
 - Bei Nächten mit ähnlicher Außentemperatur ist nur eine Parallelverschiebung bewertbar; steiler/flacher braucht kältere Nächte.
 - Hybrid-Anlagen (Wärmepumpe + Kessel) werden noch nicht getrennt ausgewertet.
 - Kosten beginnen, sobald ein Preis gewählt ist; frühere Tage werden nicht rückwirkend gerechnet. Feste Kosten stehen getrennt und gehen nicht in „Was wäre wenn“ ein.
@@ -162,7 +169,8 @@ period: day
 | Tagelang „zu wenig Daten“ | Die Lernanzeige nennt, was fehlt (Stunden nach einer Änderung, Nachtstunden je Raum, Kurvendaten). Sensoren brauchen Langzeitstatistik. |
 | Reparatur „keine Statistik“ | Dem Sensor fehlt die `state_class`. Anderen Sensor wählen oder die state_class ergänzen. |
 | Raum „noch keine Auswertung“ | Bisher weniger als 12 Nachtstunden für diesen Raum (die Nachtzeit steht in den Einstellungen; für eine Empfehlung braucht es 24), oder Werte über der Grenze „ignorieren über“. |
-| Keine Kosten | Preisquelle in den Einstellungen wählen; bei „wie im Energie-Dashboard“ muss dort beim Stromnetz ein Preis hinterlegt sein. |
+| Hinweis „Kurvenwerte und gemessener Vorlauf weit auseinander“ | Heizkurven-Art und Kurvenwerte in den Einstellungen mit der Regelung vergleichen. |
+| Keine Kosten | Unter Reparaturen nach einer Meldung zum Preis sehen. Sonst Preisquelle in den Einstellungen wählen; bei „wie im Energie-Dashboard“ muss dort beim Stromnetz ein Preis hinterlegt sein. |
 | Hinweis „Spreizung niedrig“, obwohl alles passt | Die übliche Spanne hängt von Wärmeerzeuger und Heizflächen ab – beides prüfen. Einzelne Hinweise lassen sich unter Reparaturen ignorieren. |
 | Seite nach einem Update leer | Seite neu laden bzw. App schließen und neu öffnen. |
 | Reparatur „Schreiben fehlgeschlagen“ | Die Ziel-Entität der Regelung war nicht erreichbar. Es wird alle 5 Minuten erneut versucht; der Schalter stoppt die Automatik. |

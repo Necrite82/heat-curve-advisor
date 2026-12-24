@@ -7,6 +7,10 @@ from dataclasses import dataclass
 from .data import MIN_HEATING_FLOW, HourRecord, exclusion_reason
 from .regression import LinearFit, robust_linear_fit
 
+# A flat curve (underfloor heating) with an undamped outdoor sensor scatters as
+# much as it rises: a small scatter (K) is then as good as a high r².
+MAX_SCATTER = 1.5
+
 
 @dataclass(frozen=True)
 class MeasuredCurve:
@@ -45,7 +49,7 @@ def analyse_curve(hours: list[HourRecord], max_flow: float | None = None) -> Mea
     span = fit.x_max - fit.x_min
     if fit.n >= 72 and fit.r2 >= 0.8 and span >= 5:
         quality = "good"
-    elif fit.n >= 24 and fit.r2 >= 0.5 and span >= 3:
+    elif fit.n >= 24 and (fit.r2 >= 0.5 or fit.residual_std <= MAX_SCATTER) and span >= 3:
         quality = "fair"
     else:
         quality = "poor"

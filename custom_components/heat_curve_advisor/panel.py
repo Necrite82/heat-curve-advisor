@@ -6,6 +6,7 @@ presses the integration's own button entity.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from homeassistant.loader import async_get_integration
 import voluptuous as vol
 
 from .analysis.curves import MODELS
-from .analysis.sources import FUEL_SOURCES, profile
+from .analysis.sources import HEAT_PUMPS, profile
 from .const import (
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
@@ -52,7 +53,14 @@ DATA_KEY = f"{DOMAIN}_panel"
 
 async def async_setup_panel(hass: HomeAssistant) -> None:
     """Register static files, websocket command (once) and the sidebar panel."""
-    state = hass.data.setdefault(DATA_KEY, {"static": False, "panel": False})
+    state = hass.data.setdefault(
+        DATA_KEY, {"static": False, "panel": False, "lock": asyncio.Lock()}
+    )
+    async with state["lock"]:  # several entries are set up at the same time
+        await _async_setup_panel(hass, state)
+
+
+async def _async_setup_panel(hass: HomeAssistant, state: dict[str, Any]) -> None:
     if not state["static"]:
         websocket_api.async_register_command(hass, ws_data)
         websocket_api.async_register_command(hass, ws_config)
@@ -87,13 +95,15 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
 
 
 @callback
-def async_remove_panel_if_unused(hass: HomeAssistant) -> None:
-    """Remove the sidebar entry when the last config entry is unloaded."""
-    loaded = [
-        e for e in hass.config_entries.async_entries(DOMAIN) if e.state is ConfigEntryState.LOADED
+def async_remove_panel_if_unused(hass: HomeAssistant, gone: ConfigEntry) -> None:
+    """Remove the sidebar entry with the last config entry (deleted or disabled)."""
+    others = [
+        e
+        for e in hass.config_entries.async_entries(DOMAIN)
+        if e.entry_id != gone.entry_id and not e.disabled_by
     ]
     state = hass.data.get(DATA_KEY)
-    if loaded or not state or not state["panel"]:
+    if others or not state or not state["panel"]:
         return
     frontend.async_remove_panel(hass, PANEL_URL)
     state["panel"] = False
@@ -142,6 +152,7 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
                 "judged_at": _r(r.cold_point(), 1) if r else None,
                 "deviation_cold": _r(r.error(r.cold_point()), 1) if r else None,
                 "quality": r.quality if r else None,
+                "ignored": bool(res and entity_id in res.ignored_rooms),
             }
         )
 
@@ -236,7 +247,9 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "today_heating": coordinator.today_energy.get("heating"),
             "today_dhw": coordinator.today_energy.get("dhw"),
             "heating_per_day": coordinator.heating_per_day,
-            "unit": "kWh" if conf.get(CONF_HEAT_SOURCE, "air_hp") not in FUEL_SOURCES else None,
+            "unit": coordinator.costs.meter_unit,
+            # the power sensor measures electricity: no costs with a fuel price
+            "power_costs": conf.get(CONF_HEAT_SOURCE, "air_hp") in HEAT_PUMPS,
         },
         "sun": {"configured": bool(conf.get("sun")), "days": res.sunny_days if res else 0},
     }
@@ -280,9 +293,17 @@ def ws_data(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return the panel data of all loaded entries."""
+    enabled = [e for e in hass.config_entries.async_entries(DOMAIN) if not e.disabled_by]
     entries = [
         e
-        for e in hass.config_entries.async_entries(DOMAIN)
+        for e in enabled
         if e.state is ConfigEntryState.LOADED and getattr(e, "runtime_data", None)
     ]
-    connection.send_result(msg["id"], {"entries": [entry_data(hass, e) for e in entries]})
+    connection.send_result(
+        msg["id"],
+        {
+            "entries": [entry_data(hass, e) for e in entries],
+            # reloading or failed to start
+            "not_loaded": len(enabled) - len(entries),
+        },
+    )

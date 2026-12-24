@@ -518,7 +518,6 @@ async def test_condensing_boiler_setup(hass: HomeAssistant, hass_ws_client) -> N
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.runtime_data._fuel_factor("sensor.gas_meter") == 10.0
 
     keys = {
         e.translation_key

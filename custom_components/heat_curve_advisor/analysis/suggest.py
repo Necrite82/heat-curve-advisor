@@ -12,7 +12,7 @@ import re
 TEMP_UNITS = {"°C", "°F", "K"}
 ENERGY_UNITS = {"kWh", "Wh", "MWh"}
 SUN_UNITS = {"W", "kW", "W/m²"}
-FUEL_UNITS = {"m³", "L", "kg"}
+FUEL_UNITS = {"m³", "ft³", "CCF", "MCF", "L", "gal", "kg", "lb"}
 
 
 @dataclass(frozen=True)
@@ -117,7 +117,7 @@ PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
         "fuel",
         [
             Rule(r"gas.*(verbrauch|consum|meter|zahler|zähler)|(verbrauch|consum).*gas", 70),
-            Rule(r"heizol|heizöl|oil|pellet", 60),
+            Rule(r"heizol|heizöl|(?<![a-z])oil|pellet", 60),
             Rule(r"gas|_gas|gas_", 40),
         ],
     ),
@@ -137,6 +137,14 @@ PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
     ),
 }
 
+# Words that rule a field out although a rule fits ("heat pump energy
+# consumption heating" is electricity, a water meter is no fuel meter).
+NOT_FIELD = {
+    "heat_heating": re.compile(r"consum|strom|elec|verbrauch"),
+    "heat_dhw": re.compile(r"consum|strom|elec|verbrauch"),
+    "fuel": re.compile(r"water|wasser|toilet|dhw"),
+}
+
 NOT_A_ROOM = re.compile(
     r"outdoor|outside|aussen|außen|flow|vorlauf|return|rucklauf|rücklauf|boiler|"
     r"dhw|warmwasser|heatpump|waermepumpe|wärmepumpe|thermostat_|cpu|battery|"
@@ -146,8 +154,8 @@ NOT_A_ROOM = re.compile(
     # derived values (rate of change, trends) instead of temperatures
     r"change|anderung|änderung|aenderung|_rate|rate_|trend|derivative|"
     # device-internal temperatures
-    r"device_temp|devicetemp|internal|intern_|chip|board|esp32|esphome_|shelly|router|_nas|nas_|"
-    r"inverter|wechselrichter|_ups|ups_|printer|drucker",
+    r"device_temp|devicetemp|internal|intern_|chip|(?<![a-z])(main|mother)?board|esp32|esphome_|shelly|router|_nas|nas_|"
+    r"inverter|wechselrichter|(?<![a-z])ups(?![a-z])|printer|drucker",
     re.IGNORECASE,
 )
 CALIBRATED = re.compile(r"kalibriert|calibrated|offset", re.IGNORECASE)
@@ -183,6 +191,8 @@ def suggest(entities: list[EntityInfo]) -> dict[str, list[tuple[str, int]]]:
             if not _eligible(kind, e):
                 continue
             text = f"{e.entity_id} {e.name}".lower()
+            if field in NOT_FIELD and NOT_FIELD[field].search(text):
+                continue
             best = 0
             for rule in rules:
                 if re.search(rule.pattern, text):
