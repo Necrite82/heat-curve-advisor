@@ -2,8 +2,13 @@ name: Tests
 
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+  schedule:
+    # weekly against the newest Home Assistant test package
+    - cron: "17 5 * * 1"
 
 jobs:
   core:
@@ -19,16 +24,29 @@ jobs:
       - run: pytest tests/core -q
 
   homeassistant:
-    name: Home Assistant
+    name: Home Assistant ${{ matrix.ha }}
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # oldest supported release (hacs.json) and the newest one
+          - ha: "2026.11"
+            package: "pytest-homeassistant==2026.11.*"
+          - ha: latest
+            package: "pytest-homeassistant"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - run: pip install pytest-homeassistant-custom-component pytest-cov
+          cache: pip
+          cache-dependency-path: .github/workflows/tests.yml
+      # the package pins the matching homeassistant release
+      - run: pip install "${{ matrix.package }}" pytest-cov
+      - run: pip freeze | grep -iE "^(homeassistant|pytest-homeassistant)=="
       # Coverage over both test suites (quality scale: test-coverage > 95 %)
       - run: >-
-          pytest tests/core tests/ha -q -p pytest_homeassistant_custom_component
+          pytest tests/core tests/ha -q
           --cov=custom_components/heat_curve_advisor --cov-report=term-missing
           --cov-fail-under=95

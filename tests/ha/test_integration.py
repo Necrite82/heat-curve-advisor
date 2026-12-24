@@ -6,7 +6,7 @@ from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import issue_registry as ir
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.heat_curve_advisor.const import DOMAIN
 from custom_components.heat_curve_advisor.diagnostics import (
@@ -174,7 +174,7 @@ async def test_options_remove_optional_sensor(hass: HomeAssistant) -> None:
 
 async def test_virtual_write_stop_value_and_failure(hass: HomeAssistant) -> None:
     """Writing only when enabled; stop value on switch-off; failures become repairs."""
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
 
     _states(hass)
     hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
@@ -295,7 +295,7 @@ async def test_remove_keeps_heating_and_saves_backup(hass: HomeAssistant, tmp_pa
 
 async def test_restore_websocket_writes_only_previewed(hass: HomeAssistant, hass_ws_client) -> None:
     """Preview lists the change; apply writes exactly that value."""
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
 
     _states(hass)
     calls = async_mock_service(hass, "number", "set_value")
@@ -342,7 +342,7 @@ async def test_virtual_fresh_outlier_does_not_revive_stale_rooms(
     """Freshness counts per sensor: a fresh but dropped value keeps nothing alive."""
     from datetime import timedelta
 
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
 
     _states(hass)
     hass.states.async_set("sensor.room_3", "20.0", TEMP)
@@ -369,7 +369,7 @@ async def test_remove_with_automatic_on_reports_stop_value(hass: HomeAssistant, 
     """Direct deletion with automatic mode on: stop value written and reported."""
     from unittest.mock import patch
 
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
 
     _states(hass)
     hass.states.async_set("number.remote_temp", "0", {"min": -1, "max": 30})
@@ -418,7 +418,7 @@ async def test_remove_keeps_store_when_export_fails(hass: HomeAssistant, tmp_pat
 
 async def test_restore_apply_rejects_changed_target(hass: HomeAssistant, hass_ws_client) -> None:
     """A renewed original value after the preview is not written."""
-    from pytest_homeassistant_custom_component.common import async_mock_service
+    from pytest_homeassistant.common import async_mock_service
 
     _states(hass)
     calls = async_mock_service(hass, "number", "set_value")

@@ -1,9 +1,9 @@
-"""Fixtures for Home Assistant tests (run with -p pytest_homeassistant_custom_component)."""
+"""Fixtures for Home Assistant tests (package pytest-homeassistant)."""
 
 import pytest
 
 
 @pytest.fixture(autouse=True)
-def auto_enable_custom_integrations(recorder_mock, enable_custom_integrations):
-    """Recorder first (it must exist before hass), then load custom_components/."""
+def auto_recorder(recorder_mock):
+    """Every test runs with a recorder; it must exist before hass."""
     yield
