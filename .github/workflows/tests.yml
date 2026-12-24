@@ -44,7 +44,11 @@ jobs:
           cache-dependency-path: .github/workflows/tests.yml
       # the package pins the matching homeassistant release
       - run: pip install "${{ matrix.package }}" pytest-cov
-      - run: pip freeze | grep -iE "^(homeassistant|pytest-homeassistant)=="
+      # Unpinned transitive packages: use the versions Home Assistant itself pins
+      - run: |
+          constraints=$(python -c "import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).with_name('package_constraints.txt'))")
+          pip install -c "$constraints" habluetooth
+          pip freeze | grep -iE "^(homeassistant|pytest-homeassistant|habluetooth)=="
       # Coverage over both test suites (quality scale: test-coverage > 95 %)
       - run: >-
           pytest tests/core tests/ha -q
