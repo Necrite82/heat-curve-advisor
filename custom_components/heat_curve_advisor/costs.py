@@ -114,7 +114,7 @@ class CostTracker:
         self.price_factor = 1.0  # price_entity's unit -> currency per kWh/unit
         # Last seen unit per price entity (missing while it is not loaded).
         self.price_units: dict[str, str | None] = {}
-        # Per price entity: [last time it showed a price, that price].
+        # Per price entity: [last time it showed a price, that price, its unit].
         self.price_seen: dict[str, list[Any]] = {}
         self.electric = True
         self.meter_unit: str | None = "kWh"  # unit of the energy that is booked
@@ -204,7 +204,8 @@ class CostTracker:
             price = parse_price(state.state) if state else None
             seen = self.price_seen.get(entity_id)
             if price is not None or seen is None:
-                self.price_seen[entity_id] = [now.isoformat(), price]
+                unit = state.attributes.get("unit_of_measurement") if state else None
+                self.price_seen[entity_id] = [now.isoformat(), price, unit]
             elif now - (dt_util.parse_datetime(seen[0]) or now) > MAX_OUTAGE:
                 missing = entity_id
         self.price_seen = {k: v for k, v in self.price_seen.items() if k in entities}
@@ -304,7 +305,9 @@ class CostTracker:
         if state and live is not None and (not timeline or state.last_changed > timeline[-1][0]):
             timeline.append((state.last_changed, live * factor))
         # No price in the first hours: the last one seen of this same entity.
-        seen = previous[1] if previous else None
+        # Not if its unit has changed since: the factor would not fit.
+        same_unit = previous is not None and previous[2] == self.price_units.get(entity_id)
+        seen = previous[1] if previous and same_unit else None
         return hourly_prices(timeline, start, end, None if seen is None else seen * factor)
 
     async def _prices(

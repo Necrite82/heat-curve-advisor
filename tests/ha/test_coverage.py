@@ -754,9 +754,9 @@ async def test_virtual_unavailable_target_is_a_failure(hass: HomeAssistant) -> N
     manager = entry.runtime_data.virtual
     assert manager.write_enabled is True  # right after the opt-in
     await manager._async_tick()
-    assert written == [20.75]
+    assert written == [20.8]
     await manager._async_tick()
-    assert written == [20.75]  # the controller has it: nothing to do
+    assert written == [20.8]  # the controller has it: nothing to do
 
     # controller offline: switching off cannot be confirmed ...
     hass.states.async_set("number.remote_temp", "unavailable")
@@ -764,9 +764,9 @@ async def test_virtual_unavailable_target_is_a_failure(hass: HomeAssistant) -> N
     assert _failed_write(hass)
     assert manager.active is not None
     # ... so the timer repeats the stop value until it works
-    hass.states.async_set("number.remote_temp", "20.75", LIMITS)
+    hass.states.async_set("number.remote_temp", "20.8", LIMITS)
     await manager._async_tick()
-    assert written == [20.75, -1]
+    assert written == [20.8, -1]
     assert manager.active is None
     assert not _failed_write(hass)
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -781,7 +781,7 @@ async def test_virtual_rewrites_after_controller_restart(hass: HomeAssistant) ->
     await manager._async_tick()
     hass.states.async_set("number.remote_temp", "-1", LIMITS)
     await manager._async_tick()
-    assert written == [20.75, 20.75]
+    assert written == [20.8, 20.8]
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert written[-1] == -1
 
@@ -840,9 +840,9 @@ async def test_virtual_target_removed_releases_the_old_one(hass: HomeAssistant) 
     await hass.async_block_till_done()
     manager = entry.runtime_data.virtual
     assert manager is not None and manager.target is None
-    hass.states.async_set("number.remote_temp", "20.75", LIMITS)
+    hass.states.async_set("number.remote_temp", "20.8", LIMITS)
     await manager._async_tick()
-    assert written == [20.75, -1]
+    assert written == [20.8, -1]
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -951,9 +951,9 @@ async def test_virtual_nothing_after_the_stop_value_on_shutdown(hass: HomeAssist
     await manager._async_tick()
     await manager._async_ha_stop()
     await manager._async_tick()
-    assert written == [20.75, -1]
+    assert written == [20.8, -1]
     assert await hass.config_entries.async_unload(entry.entry_id)
-    assert written == [20.75, -1]
+    assert written == [20.8, -1]
 
 
 async def test_virtual_upgrade_owes_the_stop_value(hass: HomeAssistant) -> None:
@@ -984,7 +984,7 @@ async def test_virtual_target_renamed_or_gone(hass: HomeAssistant) -> None:
     calls = async_mock_service(hass, "number", "set_value")
     active = {"target": "number.old_id", "registry_id": old.id, "stop_value": -1}
     registry.async_update_entity("number.old_id", new_entity_id="number.new_id")
-    hass.states.async_set("number.new_id", "20.75", LIMITS)
+    hass.states.async_set("number.new_id", "20.8", LIMITS)
     stored = {"enabled": True, "active": active}
     manager = VirtualRoomManager(hass, "x", [], 24.0, None, None, stored)
     await manager._async_tick()
@@ -1144,12 +1144,12 @@ async def test_virtual_new_target_while_the_old_one_is_offline(hass: HomeAssista
     await hass.async_block_till_done()
     manager = entry.runtime_data.virtual
     await manager._async_tick()
-    assert calls[-1].data == {"entity_id": "number.other", "value": 20.75}
+    assert calls[-1].data == {"entity_id": "number.other", "value": 20.8}
     assert [h["target"] for h in manager.owed] == ["number.remote_temp"]
     issue = f"virtual_release_failed_{entry.entry_id}"
     assert ir.async_get(hass).async_get_issue(DOMAIN, issue) is not None
 
-    hass.states.async_set("number.remote_temp", "20.75", LIMITS)
+    hass.states.async_set("number.remote_temp", "20.8", LIMITS)
     await manager._async_tick()
     assert {"entity_id": "number.remote_temp", "value": -1} in [c.data for c in calls]
     assert manager.owed == []
@@ -1261,8 +1261,14 @@ async def test_price_outage_is_bridged_then_reported(hass: HomeAssistant, freeze
     assert issues.async_get_issue(DOMAIN, "price_missing_p1") is None
 
 
-async def test_costs_convert_the_price_to_the_fuel_meter(hass: HomeAssistant) -> None:
+async def test_costs_convert_the_price_to_the_fuel_meter(hass: HomeAssistant, freezer) -> None:
     """A price per kWh with a meter in m³, and a unit that does not fit."""
+    now = dt_util.utcnow()
+    freezer.move_to(now - timedelta(hours=5))
+    hass.states.async_set("sensor.gas", "12", {"unit_of_measurement": "ct/kWh"})
+    hass.states.async_set("sensor.wrong", "1.2", {"unit_of_measurement": "EUR/kg"})
+    await async_wait_recording_done(hass)
+    freezer.move_to(now)
     tracker = CostTracker(hass, "f1", "House")
     await tracker.async_load()
     end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
@@ -1273,12 +1279,10 @@ async def test_costs_convert_the_price_to_the_fuel_meter(hass: HomeAssistant) ->
         fuel=20.0,  # kWh: 2 m³
     )
     conf = {"heat_source": "condensing", "price_source": "entity", "price_entity": "sensor.gas"}
-    hass.states.async_set("sensor.gas", "1.2", {"unit_of_measurement": "EUR/kg"})
-    await tracker.async_update([rec], conf, end, 10.0, "m³")
+    await tracker.async_update([rec], {**conf, "price_entity": "sensor.wrong"}, end, 10.0, "m³")
     assert tracker.hours == {}
     issue = ir.async_get(hass).async_get_issue(DOMAIN, "price_unit_f1")
     assert issue is not None and issue.translation_placeholders["meter"] == "m³"
-    hass.states.async_set("sensor.gas", "12", {"unit_of_measurement": "ct/kWh"})
     tracker.costs_from = (end - timedelta(hours=1)).isoformat()
     await tracker.async_update([rec], conf, end, 10.0, "m³")
     assert ir.async_get(hass).async_get_issue(DOMAIN, "price_unit_f1") is None

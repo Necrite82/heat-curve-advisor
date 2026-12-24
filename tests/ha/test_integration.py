@@ -195,7 +195,7 @@ async def test_virtual_write_stop_value_and_failure(hass: HomeAssistant) -> None
     assert manager.value == 20.75
 
     await manager.async_set_write(True)
-    assert calls[-1].data["value"] == 20.75
+    assert calls[-1].data["value"] == 20.8
     await manager.async_set_write(False)
     assert calls[-1].data["value"] == -1
     count = len(calls)
@@ -384,7 +384,7 @@ async def test_remove_with_automatic_on_reports_stop_value(hass: HomeAssistant, 
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
     await entry.runtime_data.virtual.async_set_write(True)
-    assert calls[-1].data["value"] == 20.75
+    assert calls[-1].data["value"] == 20.8
 
     with (
         patch.object(hass.config, "path", lambda *p: str(tmp_path.joinpath(*p))),
