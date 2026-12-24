@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 import math
 from types import SimpleNamespace
@@ -14,7 +15,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
+from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
+import pytest
 from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
@@ -22,10 +25,13 @@ from pytest_homeassistant.components.recorder.common import (
 from test_integration import CONFIG, ENERGY, TEMP, _states
 
 from custom_components.heat_curve_advisor import _removal_message
+from custom_components.heat_curve_advisor.analysis.data import HourRecord
+from custom_components.heat_curve_advisor.analysis.recommendation import Recommendation
 from custom_components.heat_curve_advisor.const import DOMAIN
-from custom_components.heat_curve_advisor.coordinator import on_fractions
-from custom_components.heat_curve_advisor.costs import energy_dashboard
+from custom_components.heat_curve_advisor.coordinator import HeatCurveCoordinator, on_fractions
+from custom_components.heat_curve_advisor.costs import CostTracker, energy_dashboard
 from custom_components.heat_curve_advisor.settings import validate
+from custom_components.heat_curve_advisor.virtual import VirtualRoomManager
 
 POWER = {"device_class": "power", "unit_of_measurement": "W", "state_class": "measurement"}
 FULL = {
@@ -919,3 +925,184 @@ async def test_issue_ids_hide_entity_ids(hass: HomeAssistant) -> None:
     await hass.async_block_till_done()
     assert len(ids()) == len(before) and ids() != before
     assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_virtual_nothing_after_the_stop_value_on_shutdown(hass: HomeAssistant) -> None:
+    """The timer still runs while Home Assistant stops: it must not write again."""
+    _states(hass)
+    written = _controller(hass)
+    entry = await _virtual_entry(hass)
+    manager = entry.runtime_data.virtual
+    await manager._async_tick()
+    await manager._async_ha_stop()
+    await manager._async_tick()
+    assert written == [20.75, -1]
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert written == [20.75, -1]
+
+
+async def test_virtual_upgrade_owes_the_stop_value(hass: HomeAssistant) -> None:
+    """Before 0.9 nothing was stored: "on" means a value of ours may be active."""
+    _states(hass)
+    written = _controller(hass)
+    manager = VirtualRoomManager(
+        hass, "old", ["sensor.room_1", "sensor.room_2"], 24.0, "number.remote_temp", -1.0
+    )
+    await manager.async_start()
+    await manager.async_restore_enabled(True)
+    assert manager.write_enabled is True
+    assert await manager.async_set_write(False) is True
+    assert written == [-1]
+    await manager.async_shutdown()
+
+    was_off = VirtualRoomManager(hass, "off", [], 24.0, "number.remote_temp", -1.0)
+    await was_off.async_restore_enabled(False)
+    assert was_off.active is None and was_off.write_enabled is False
+
+
+async def test_virtual_target_renamed_or_gone(hass: HomeAssistant) -> None:
+    """The stop value follows a renamed entity; a deleted one does not block."""
+    _states(hass)
+    _controller(hass)
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create("number", "test", "remote", suggested_object_id="old_id")
+    calls = async_mock_service(hass, "number", "set_value")
+    active = {"target": "number.old_id", "registry_id": old.id, "stop_value": -1}
+    registry.async_update_entity("number.old_id", new_entity_id="number.new_id")
+    hass.states.async_set("number.new_id", "20.75", LIMITS)
+    stored = {"enabled": True, "active": active}
+    manager = VirtualRoomManager(hass, "x", [], 24.0, None, None, stored)
+    await manager._async_tick()
+    assert [c.data for c in calls] == [{"entity_id": "number.new_id", "value": -1}]
+    assert manager.active is None
+
+    active = {"target": "number.deleted", "registry_id": None, "stop_value": -1}
+    stored = {"enabled": True, "active": active}
+    manager = VirtualRoomManager(hass, "y", [], 24.0, None, None, stored)
+    await manager._async_tick()
+    assert manager.active is None
+    assert len(calls) == 1
+
+
+async def test_virtual_hanging_call_does_not_block(hass: HomeAssistant) -> None:
+    """A controller that never answers counts as a failed write."""
+    _states(hass)
+    hass.states.async_set("number.remote_temp", "0", LIMITS)
+
+    async def hang(call) -> None:
+        await asyncio.Event().wait()
+
+    hass.services.async_register("number", "set_value", hang)
+    stored = {"enabled": True, "active": {"target": "number.remote_temp", "stop_value": -1}}
+    manager = VirtualRoomManager(hass, "x", [], 24.0, "number.remote_temp", -1, stored)
+    with patch("custom_components.heat_curve_advisor.virtual.WRITE_TIMEOUT", 0.01):
+        assert await manager.async_set_write(False) is False
+    assert manager.active is not None
+
+
+async def test_failed_first_analysis_releases_the_controller(
+    hass: HomeAssistant, hass_storage
+) -> None:
+    """A stop value still owed does not wait until the analysis works."""
+    _states(hass)
+    written = _controller(hass)
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG, options=CONFIG | VIRTUAL)
+    hass_storage[f"{DOMAIN}.{entry.entry_id}.virtual"] = {
+        "version": 1,
+        "key": f"{DOMAIN}.{entry.entry_id}.virtual",
+        "data": {"enabled": True, "active": {"target": "number.remote_temp", "stop_value": -1}},
+    }
+    entry.add_to_hass(hass)
+    with patch.object(HeatCurveCoordinator, "_async_update_data", side_effect=UpdateFailed("x")):
+        assert not await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert written == [-1]
+
+
+async def test_restore_never_touches_the_virtual_target(hass: HomeAssistant) -> None:
+    """A room temperature in the original settings is no setting."""
+    _states(hass)
+    _controller(hass)
+    entry = await _virtual_entry(hass)
+    coordinator = entry.runtime_data
+    saved = {"state": "21.3", "domain": "number"}
+    coordinator.baseline["entities"]["number.remote_temp"] = saved
+    actions, skipped = coordinator.plan_restore()
+    assert "number.remote_temp" not in {a.entity_id for a in actions} | set(skipped)
+    await coordinator.async_update_baseline()
+    assert "number.remote_temp" not in coordinator.baseline["entities"]
+    # also after writing was removed from the options
+    hass.config_entries.async_update_entry(entry, options={**CONFIG})
+    await hass.async_block_till_done()
+    assert "number.remote_temp" in entry.runtime_data.virtual_targets
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_applied_takes_over_typed_values(hass: HomeAssistant, hass_ws_client) -> None:
+    """Values without an entity follow the recommendation the user has set."""
+    _states(hass)
+    config = {
+        **CONFIG,
+        "curve_model": "viessmann",
+        "curve_params": {"slope": 1.2, "level": 0.0, "room_set": 20.0},
+        "curve_entities": {},
+    }
+    entry = MockConfigEntry(domain=DOMAIN, title="House", data=config)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    entry.runtime_data.data.recommendation = Recommendation(
+        status="change", params_old={"slope": 1.2}, params_new={"slope": 1.3}
+    )
+    client = await hass_ws_client(hass)
+    command = {"type": "heat_curve_advisor/applied", "entry_id": entry.entry_id}
+    await client.send_json({"id": 1, **command, "params": {"slope": 1.4}})
+    assert (await client.receive_json())["result"] == {"applied": False}
+    await client.send_json({"id": 2, **command, "params": {"slope": 1.3}})
+    assert (await client.receive_json())["result"] == {"applied": True}
+    await hass.async_block_till_done()
+    assert entry.options["curve_params"] == {"slope": 1.3, "level": 0.0, "room_set": 20.0}
+    assert [c["source"] for c in entry.runtime_data.changes] == ["button"]
+    await client.send_json({"id": 3, **command, "entry_id": "nope", "params": {}})
+    assert (await client.receive_json())["error"]["code"] == "not_found"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_costs_repair_nan_half_hours_and_units(hass: HomeAssistant, hass_storage) -> None:
+    """Old "nan" prices are stored as null; unusable units are reported."""
+    key = f"{DOMAIN}.c1.costs"
+    hours = {"2026-12-01T10:00:00+00:00": [1.0, None, 1.0]}
+    hours["2026-12-01T11:00:00+00:00"] = [2.0, 0.3, 1.0]
+    hass_storage[key] = {"version": 1, "key": key, "data": {"hours": hours, "last_sum": None}}
+    tracker = CostTracker(hass, "c1", "House")
+    await tracker.async_load()
+    assert list(tracker.hours) == ["2026-12-01T11:00:00+00:00"]
+    assert tracker.last_sum == pytest.approx(0.6)
+
+    hass.states.async_set("sensor.price", "5", {"unit_of_measurement": "EUR/month"})
+    end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
+    conf = {"price_source": "entity", "price_entity": "sensor.price", "pv_share": False}
+    issues = ir.async_get(hass)
+    await tracker.async_update([], conf, end, 1.0)
+    assert issues.async_get_issue(DOMAIN, "price_unit_c1") is not None
+    await tracker.async_update([], {"price_source": "fixed", "price_fixed": 0.3}, end, 1.0)
+    assert issues.async_get_issue(DOMAIN, "price_unit_c1") is None
+
+    # local midnight at half past the hour (India): hours still match the statistics
+    await hass.config.async_set_time_zone("Asia/Kolkata")
+    fixed = CostTracker(hass, "c2", "House")
+    await fixed.async_load()
+    records = [
+        HourRecord(
+            start=end - timedelta(hours=i),
+            local_hour=0,
+            local_date=(end - timedelta(hours=i)).date(),
+            elec_heating=1.0,
+        )
+        for i in range(30, 0, -1)
+    ]
+    conf = {"price_source": "fixed", "price_fixed": 0.3, "pv_share": False}
+    fixed.costs_from = (end - timedelta(hours=20, minutes=30)).isoformat()
+    fixed.price_log = [[fixed.costs_from, 0.3]]
+    await fixed.async_update(records, conf, end, 1.0)
+    assert len(fixed.hours) == 20

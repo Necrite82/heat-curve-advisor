@@ -18,7 +18,8 @@
           "room_level": "mdi:radiator",
           "observing": "mdi:eye-outline",
           "insufficient_data": "mdi:database-clock-outline",
-          "flow_limit": "mdi:thermometer-alert"
+          "flow_limit": "mdi:thermometer-alert",
+          "param_limit": "mdi:tune-vertical"
         }
       },
       "data_hours": {

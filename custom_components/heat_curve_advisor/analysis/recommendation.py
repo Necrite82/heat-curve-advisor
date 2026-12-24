@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+import math
 
 from .curves import T_COLD, T_WARM, CurveModel
 from .rooms import MAX_EXTRAPOLATION, RoomResult
@@ -20,13 +21,28 @@ DEFAULT_COST_PER_K = 0.025
 WAIT_DAYS = {"radiators": 2, "underfloor": 5, "mixed": 4, "fan_coils": 1}
 # Below this outdoor span of the data only a parallel shift can be judged.
 MIN_SPAN_FOR_SLOPE = 5.0
+# A change must bring the rooms at least this much (K) closer to their targets;
+# otherwise the advice would go back and forth between two neighbouring steps.
+MIN_GAIN = 0.1
+# Rounding may move the flow this far (K) against the wanted direction.
+SLACK = 0.25
+
+STATUSES = (
+    "ok",
+    "change",
+    "room_level",
+    "flow_limit",  # rooms too cold, but the flow may not get hotter
+    "param_limit",  # the parameters are at the end of the controller's range
+    "observing",
+    "insufficient_data",
+)
 
 
 @dataclass
 class Recommendation:
     """What to do with the heating curve, and why."""
 
-    status: str  # ok | change | room_level | flow_limit | observing | insufficient_data
+    status: str  # see STATUSES
     kind: str | None = None  # parallel | steeper | flatter
     d_warm: float = 0.0  # wanted flow change at T_WARM (K)
     d_cold: float = 0.0  # wanted flow change at T_COLD (K)
@@ -155,38 +171,79 @@ def _recommend(
     rec = Recommendation(status="change", kind=kind, reasons=reasons)
 
     if model is not None:
-        new, notes = model.adjust(d_warm, d_cold, parallel=kind == "parallel")
-        # Never recommend more than the maximum flow temperature.
-        capped = False
-        while max_flow is not None and d_cold > 0 and model.vl(T_COLD, new) > max_flow:
-            capped = True
-            d_cold = max(0.0, d_cold - 0.5)
-            if kind == "parallel":
-                d_warm = d_cold
-            new, notes = model.adjust(d_warm, d_cold, parallel=kind == "parallel")
+        new, notes = _best_step(model, d_warm, d_cold, kind == "parallel", max_flow, gain)
+        if max_flow is not None:
+            free, _ = _best_step(model, d_warm, d_cold, kind == "parallel", None, gain)
+            if free != new:
+                rec.reasons.append("max_flow")
+        if new == model.params:
+            # Nothing useful can be set: say why.
+            rec.kind = None
+            if "max_flow" in rec.reasons:
+                rec.status = "flow_limit"
+            elif (
+                _best_step(model, d_warm, d_cold, kind == "parallel", max_flow, gain, False)[0]
+                != model.params
+            ):
+                rec.status = "param_limit"
+            else:
+                rec.status = "ok"
+                rec.reasons.append("below_step")
+        elif "limited" in notes:
+            rec.reasons.append("step_limited")
         rec.params_old = {k: model.params[k] for k in new if new[k] != model.params[k]}
         rec.params_new = {k: new[k] for k in rec.params_old}
-        if "limited" in notes:
-            rec.reasons.append("step_limited")
-        # Re-evaluate the effective change after rounding/limiting.
+        # The effective change after rounding and limiting; it names the advice.
         d_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
         d_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
-        if capped:
-            rec.reasons.append("max_flow")
-        if capped and (not rec.params_new or (d_cold <= 0 and d_warm <= 0)):
-            # The rooms need more, but the flow may not get hotter.
-            rec.status, rec.kind = "flow_limit", None
-            rec.params_old, rec.params_new = {}, {}
-            d_warm = d_cold = 0.0
-        elif capped:
-            # Name the change by what is left of it, not by what was wanted.
+        if rec.status == "change":
             diff = d_cold - d_warm
             rec.kind = "parallel" if abs(diff) < 0.5 else "steeper" if diff > 0 else "flatter"
-        elif not rec.params_new:
-            rec.status = "ok"
-            rec.reasons.append("below_step")
 
     rec.d_warm = round(d_warm, 1)
     rec.d_cold = round(d_cold, 1)
     rec.cost_pct = round((d_warm + d_cold) / 2 * cost_per_k * 100, 1)
     return rec
+
+
+def _best_step(
+    model: CurveModel,
+    d_warm: float,
+    d_cold: float,
+    parallel: bool,
+    max_flow: float | None,
+    gain: float,
+    ranges: bool = True,
+) -> tuple[dict[str, float], list[str]]:
+    """Best settable step towards the wanted flow change (unchanged: there is none).
+
+    A step must not raise the flow above the maximum at any point of the
+    curve, must not work against the wanted direction and must clearly bring
+    the rooms closer to their targets.
+    """
+    points = (T_WARM, T_COLD, model.coldest())
+    significant = TOLERANCE * gain
+
+    def allowed(new: dict[str, float]) -> bool:
+        if max_flow is not None and any(
+            model.vl(t, new) > max(max_flow, model.vl(t)) + 1e-6 for t in points
+        ):
+            return False
+        e_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
+        e_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
+        for want, effect in (
+            (d_warm, e_warm),
+            (d_cold, e_cold),
+            ((d_warm + d_cold) / 2, (e_warm + e_cold) / 2),
+        ):
+            if abs(want) >= significant and effect * (1 if want > 0 else -1) < -SLACK:
+                return False
+        before = math.hypot(d_warm, d_cold)
+        after = math.hypot(d_warm - e_warm, d_cold - e_cold)
+        return (before - after) / math.sqrt(2) / gain >= MIN_GAIN
+
+    new, notes = model.adjust(d_warm, d_cold, parallel, allowed, ranges)
+    if parallel and new == model.params:
+        # The shift alone does not help (range or maximum flow): use both.
+        new, notes = model.adjust(d_warm, d_cold, False, allowed, ranges)
+    return new, notes

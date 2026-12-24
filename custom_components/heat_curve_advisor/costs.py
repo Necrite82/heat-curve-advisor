@@ -22,6 +22,7 @@ from homeassistant.components.recorder.statistics import (
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -58,6 +59,10 @@ _LOGGER = logging.getLogger(__name__)
 KEEP_HOURS = 24 * 40
 # How far back missing hours are filled in at most (price history of HA).
 MAX_CATCH_UP = timedelta(days=7)
+
+
+def _finite(value: Any) -> bool:
+    return isinstance(value, (int, float)) and math.isfinite(value)
 
 
 # Resource of the Energy dashboard that a heat source is paid with. Oil,
@@ -122,12 +127,11 @@ class CostTracker:
         self.price_log = data.get("price_log", [])
         self.costs_from = data.get("costs_from")
         self.price_units = data.get("price_units", {})
-        # Before 0.9 a price of "nan" could get in: drop such hours.
-        bad = [k for k, v in self.hours.items() if not all(map(math.isfinite, v))]
-        for key in bad:
+        # Before 0.9 a price of "nan" could get in (stored as null): drop such hours.
+        for key in [k for k, v in self.hours.items() if not all(map(_finite, v))]:
             del self.hours[key]
-        self.last_sum = float(data.get("last_sum", 0.0))
-        if not math.isfinite(self.last_sum):
+        self.last_sum = data.get("last_sum", 0.0)
+        if not _finite(self.last_sum):
             self.last_sum = sum(i.cost for i in self._items())
 
     async def _async_save(self) -> None:
@@ -176,6 +180,26 @@ class CostTracker:
             return None  # not loaded yet: book later, with the right unit
         return price_unit(self.price_units[entity_id])
 
+    def _report_units(self, entities: list[str]) -> None:
+        """Repair issue for a price whose unit cannot be used (no silent gap)."""
+        issue_id = f"price_unit_{self.entry_id}"
+        wrong = [e for e in entities if e in self.price_units and self._unit(e) is None]
+        if not wrong:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+            return
+        ir.async_create_issue(
+            self.hass,
+            DOMAIN,
+            issue_id,
+            is_fixable=False,
+            severity=ir.IssueSeverity.WARNING,
+            translation_key="price_unit",
+            translation_placeholders={
+                "entity": wrong[0],
+                "unit": str(self.price_units[wrong[0]]),
+            },
+        )
+
     def _log_fixed(self, value: float, now: datetime) -> None:
         """Remember a fixed price from now on (the past keeps its price)."""
         if self.price_log and abs(float(self.price_log[-1][1]) - value) < 1e-9:
@@ -183,7 +207,7 @@ class CostTracker:
         if not self.price_log:
             # first price: valid for today already (today's hours get costs)
             start = dt_util.start_of_local_day(dt_util.as_local(now))
-            valid_from = dt_util.as_utc(start)
+            valid_from = floor_hour(dt_util.as_utc(start))
         else:
             valid_from = floor_hour(now)
         self.price_log.append([valid_from.isoformat(), value])
@@ -325,6 +349,7 @@ class CostTracker:
         if not tariffs:
             return
         units = [self._unit(t["entity"]) if t["entity"] else (1.0, None) for t in tariffs]
+        self._report_units([t["entity"] for t in tariffs if t["entity"]])
         if any(u is None for u in units):
             return  # a price entity is not loaded yet or is no price per kWh/unit
         self.price_factor, per_energy = units[0]  # type: ignore[misc]
@@ -343,7 +368,8 @@ class CostTracker:
         last = max((d for d in done if d), default=None)
         if last is not None:
             start = max(start, last + HOUR)
-        start = max(start, end - MAX_CATCH_UP)
+        # Full hours, as in the statistics (local midnight may be at half past).
+        start = floor_hour(max(start, end - MAX_CATCH_UP))
         if start >= end:
             if use_share:
                 await self._update_share(end)

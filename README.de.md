@@ -16,7 +16,7 @@ Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner H
 - **Berät, schaltet nicht:** Standardmäßig wird nichts an der Heizung verändert. Einzige Ausnahme (virtueller Raumfühler) musst du ausdrücklich selbst einschalten.
 - **Ehrliche Zahlen:** Jeder Wert zeigt Datenbasis und Güte. Zu wenig Daten → kein Wert statt geraten.
 
-## Geplante Funktionen
+## Funktionen
 
 - Gebäude-Wärmeverlust (kW/K), Heizgrenze und Heizlast bei −10/−15/−20 °C
 - Gemessene gegen eingestellte Heizkurve
@@ -25,8 +25,9 @@ Eine Home-Assistant-Integration, die auswertet, **wie gut die Heizkurve deiner H
 - Effizienz: Arbeitszahl über Außentemperatur, Takten, Spreizung, Warmwasser-Anteil
 - Mehrere Heizkreise (Heizkörper, Fußbodenheizung, gemischt)
 - Verschiedene Messkonzepte (eigene Zähler, Kaskade, interne Werte) und Tarife
-- Frost-Vorschau aus der Wetterprognose
 - Interaktive Seite in der Seitenleiste mit „Was wäre wenn“-Reglern
+
+Geplant: Frost-Vorschau aus der Wetterprognose, getrennte Auswertung von Hybrid-Anlagen.
 
 **Dokumentation:** [docs/dokumentation.md](docs/dokumentation.md) – Einrichtung und Einstellungen, Aktualisierung, Entitäten, Beispiele, Grenzen, Fehlersuche, Entfernen.
 
@@ -42,7 +43,7 @@ Vollständiges Konzept: [docs/concept.de.md](docs/concept.de.md)
 
 Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzeitstatistik). An der Heizung wird nichts verändert.
 
-### Was Version 0.7 kann
+### Was die Integration kann
 
 - Sensoren: Gebäude-Wärmeverlust, Heizgrenze, Heizlast bei −10/−15/−20 °C, gemessene Kurvensteigung und Vorlauf bei 0 °C, Außentemperatur bei Erreichen des max. Vorlaufs, Engpassraum, Empfehlung (mit Parametern alt/neu, Begründung und Kostenwirkung), Datenstunden
 - **Seite „Heizkurven-Assistent“ in der Seitenleiste**: Modus (nur Beratung / schreibt selbst), Empfehlung mit alt → neu und Begründung, interaktive Heizkurve mit „Was wäre wenn“-Reglern, Räume und Hauswerte
@@ -58,7 +59,7 @@ Brauchbare Ergebnisse gibt es nach etwa ein bis zwei Wochen Heizbetrieb (Langzei
 - **Wärmeerzeuger**: Luft-/Sole-Wärmepumpe, Gas-/Öl-Brennwert- oder Niedertemperaturkessel, Pellets/Holz, Fernwärme. Effizienz-Werte, Kosten je K Vorlauf (Faustwert je Wärmeerzeuger, bis eigene Daten da sind), übliche Spreizung (je Wärmeerzeuger und Heizfläche) und Hinweise richten sich danach. Kessel können einen Brennstoff-Zähler nutzen (m³, Liter, kg oder kWh) – die Wärme wird dann geschätzt und so gekennzeichnet. Norm-Außentemperatur einstellbar.
 - Kessel: Nutzungsgrad (mit Wärmezähler), Brennwert-Prüfung (Anteil der Heizstunden mit Rücklauf unter 55 °C). Fernwärme: Rücklauf-Prüfung. Sole-Wärmepumpen: eigene Kosten je K aus Arbeitszahl gegen Vorlauf − Soletemperatur
 - **Effizienz**: Arbeitszahl je Tag über Außentemperatur (mit Grafik), Arbeitszahl Heizen und Warmwasser im Zeitraum, Warmwasser-Anteil, Spreizung Vor-/Rücklauf, Verdichterstarts pro Tag und mittlere Laufzeit (optionale Ein/Aus-Entität)
-- Die Kosten für 1 K mehr Vorlauf kommen aus deiner eigenen Arbeitszahl (Arbeitszahl gegen Temperaturhub), wenn die Daten gut genug sind, sonst aus der Faustregel 2,5 % je K
+- Die Kosten für 1 K mehr Vorlauf kommen aus deiner eigenen Arbeitszahl (Arbeitszahl gegen Temperaturhub), wenn die Daten gut genug sind, sonst aus einer Faustregel je Wärmeerzeuger (2,5 % je K bei Wärmepumpen)
 - Optionaler Sonnensensor (gemessene PV-Leistung, PV-Ertrag oder Einstrahlung): Nächte nach sonnigen Tagen zählen in der Raumauswertung weniger
 - **Hinweise unter Reparaturen** (abschaltbar, einzelne Hinweise ignorierbar): max. Vorlauf vor der Auslegungstemperatur erreicht, Raum bei Frost zu kalt, Spreizung dauerhaft niedrig/hoch, Kurve höher als nötig mit möglicher Einsparung
 - Reparatur-Hinweise für Sensoren ohne Langzeitstatistik, anonymisierte Diagnose

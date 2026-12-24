@@ -549,7 +549,8 @@
           "room_level": "Einzelnen Raum prüfen",
           "observing": "Beobachtung nach Änderung",
           "insufficient_data": "Noch zu wenig Daten",
-          "flow_limit": "Max. Vorlauf erreicht"
+          "flow_limit": "Max. Vorlauf erreicht",
+          "param_limit": "Regler am Anschlag"
         }
       },
       "data_hours": {
@@ -640,6 +641,10 @@
     "advice_district_return_high": {
       "title": "Fernwärme-Rücklauf meist über {limit} °C",
       "description": "{title}: In {share} % der Heizstunden lag der Rücklauf über {limit} °C (Mittel {median} °C). Viele Fernwärme-Versorger verlangen einen niedrigen Rücklauf; prüfe deine Technischen Anschlussbedingungen. Eine niedrigere Heizkurve oder ein hydraulischer Abgleich hilft meist. Nur ein Hinweis – es wird nichts verändert."
+    },
+    "price_unit": {
+      "title": "Preis-Einheit nicht nutzbar",
+      "description": "Die Einheit „{unit}“ von `{entity}` ist kein Preis je kWh, m³, Liter, kg oder Tonne. Solange werden keine Kosten gebucht. Bitte in den Einstellungen eine andere Preis-Entität oder einen festen Preis wählen."
     }
   },
   "exceptions": {

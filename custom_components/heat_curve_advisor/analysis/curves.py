@@ -11,6 +11,7 @@ enough to tell direction and size of a change, not to replace the manual.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 import itertools
 import math
@@ -20,6 +21,10 @@ T_WARM = 5.0
 T_COLD = -10.0
 # Warmest plausible design outdoor temperature (the line runs to 20 °C).
 MAX_T_DESIGN = 10.0
+
+
+# Check of a candidate: may these parameters be recommended?
+type Allowed = Callable[[dict[str, float]], bool]
 
 
 @dataclass(frozen=True)
@@ -57,12 +62,24 @@ class CurveModel:
         """Approximate |dVL/dT| between T_COLD and T_WARM."""
         return abs(self.vl(T_COLD) - self.vl(T_WARM)) / (T_WARM - T_COLD)
 
+    def coldest(self) -> float:
+        """Coldest outdoor temperature the curve is defined for (at most T_COLD)."""
+        return T_COLD
+
     def adjust(
-        self, d_warm: float, d_cold: float, parallel: bool
+        self,
+        d_warm: float,
+        d_cold: float,
+        parallel: bool,
+        allowed: Allowed | None = None,
+        ranges: bool = True,
     ) -> tuple[dict[str, float], list[str]]:
         """Return new params achieving the wanted flow changes and notes.
 
-        Notes contain "limited" if a change had to be capped.
+        Notes contain "limited" if a change had to be capped. Only parameters
+        within one step (`max_change`), within the range of the controller
+        (unless `ranges` is off) and accepted by `allowed` are considered; if
+        there are none, the current parameters are returned.
         """
         shift_key, slope_key = self.free
         p = dict(self.params)
@@ -93,40 +110,58 @@ class CurveModel:
                     break
                 p[keys[0]] -= (d * fw - b * fc) / det
                 p[keys[1]] -= (-c * fw + a * fc) / det
-        return self._finalise(p, keys, d_warm, d_cold)
+        return self._finalise(p, keys, d_warm, d_cold, allowed, ranges)
 
     def _finalise(
-        self, p: dict[str, float], keys: list[str], d_warm: float, d_cold: float
+        self,
+        p: dict[str, float],
+        keys: list[str],
+        d_warm: float,
+        d_cold: float,
+        allowed: Allowed | None,
+        ranges: bool,
     ) -> tuple[dict[str, float], list[str]]:
-        """Limit, then round to the parameter grid with the smallest error."""
-        notes: list[str] = []
+        """The settable point within one step that comes closest to the wanted curve."""
         # Scale all changes together so the curve keeps the intended shape
         # when one parameter would exceed its maximum step.
         ratio = 1.0
         for k in keys:
             change = abs(p[k] - self.params[k])
-            if change > self.spec(k).max_change:
+            if change > self.spec(k).max_change + 1e-6:
                 ratio = min(ratio, self.spec(k).max_change / change)
-        if ratio < 1.0:
-            notes.append("limited")
-        want_w = self.vl(T_WARM) + d_warm * ratio
-        want_c = self.vl(T_COLD) + d_cold * ratio
+        limited = ratio < 1.0
+        candidates = [
+            q
+            for combo in itertools.product(*(self._grid(k, ranges) for k in keys))
+            if (q := {**self.params, **dict(zip(keys, combo, strict=True))}) == self.params
+            or allowed is None
+            or allowed(q)
+        ]
+        best = dict(self.params)
+        # First the scaled target; if no step comes closer to it than staying,
+        # the full one (which may take a different way there).
+        for part in (ratio, 1.0) if limited else (1.0,):
+            want_w = self.vl(T_WARM) + d_warm * part
+            want_c = self.vl(T_COLD) + d_cold * part
+            best_err = math.inf
+            for q in candidates:
+                err = (self.vl(T_WARM, q) - want_w) ** 2 + (self.vl(T_COLD, q) - want_c) ** 2
+                if err < best_err - 1e-9:
+                    best, best_err = q, err
+            if best != self.params:
+                break
+        return best, ["limited"] if limited else []
 
-        options: list[list[float]] = []
-        for k in keys:
-            s = self.spec(k)
-            exact = self.params[k] + (p[k] - self.params[k]) * ratio
-            lo = math.floor(exact / s.step) * s.step
-            cands = {round(lo, 4), round(lo + s.step, 4)}
-            options.append(sorted({min(s.maximum, max(s.minimum, c)) for c in cands}))
-        best: dict[str, float] = dict(self.params)
-        best_err = math.inf
-        for combo in itertools.product(*options):
-            q = {**self.params, **dict(zip(keys, combo, strict=False))}
-            err = (self.vl(T_WARM, q) - want_w) ** 2 + (self.vl(T_COLD, q) - want_c) ** 2
-            if err < best_err - 1e-9:
-                best, best_err = q, err
-        return best, notes
+    def _grid(self, key: str, ranges: bool) -> list[float]:
+        """Settable values of one parameter within one recommendation step."""
+        s, now = self.spec(key), self.params[key]
+        first = math.ceil((now - s.max_change - 1e-6) / s.step)
+        last = math.floor((now + s.max_change + 1e-6) / s.step)
+        values = {round(i * s.step, 4) for i in range(first, last + 1)}
+        if ranges:
+            values = {v for v in values if s.minimum <= v <= s.maximum}
+        # nearest first: of equally good values the smallest change wins
+        return sorted({now, *values}, key=lambda v: abs(v - now))
 
 
 class BuderusCurve(CurveModel):
@@ -145,6 +180,9 @@ class BuderusCurve(CurveModel):
     )
     free = ("offset", "design")
     defaults = {"design": 55.0, "footpoint": 25.0, "offset": 0.0, "t_design": -10.0}
+
+    def coldest(self) -> float:
+        return min(T_COLD, self.params["t_design"])
 
     def vl(self, t_out: float, params: dict[str, float] | None = None) -> float:
         p = params or self.params
@@ -206,6 +244,9 @@ class PointsCurve(CurveModel):
     free = ("vl_warm", "vl_cold")
     defaults = {"t_cold": -10.0, "vl_cold": 45.0, "t_warm": 15.0, "vl_warm": 28.0}
 
+    def coldest(self) -> float:
+        return min(T_COLD, self.params["t_cold"])
+
     def vl(self, t_out: float, params: dict[str, float] | None = None) -> float:
         p = params or self.params
         if p["t_warm"] <= p["t_cold"]:  # invalid points (refused in the settings)
@@ -215,13 +256,18 @@ class PointsCurve(CurveModel):
         return p["vl_cold"] + frac * (p["vl_warm"] - p["vl_cold"])
 
     def adjust(
-        self, d_warm: float, d_cold: float, parallel: bool
+        self,
+        d_warm: float,
+        d_cold: float,
+        parallel: bool,
+        allowed: Allowed | None = None,
+        ranges: bool = True,
     ) -> tuple[dict[str, float], list[str]]:
         # Two-point curves have no shift parameter: move both points.
         if parallel:
             d = (d_warm + d_cold) / 2
             d_warm = d_cold = d
-        return super().adjust(d_warm, d_cold, parallel=False)
+        return super().adjust(d_warm, d_cold, False, allowed, ranges)
 
 
 MODELS: dict[str, type[CurveModel]] = {

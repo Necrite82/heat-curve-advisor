@@ -206,6 +206,7 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
             "change",
             "room_level",
             "flow_limit",
+            "param_limit",
             "observing",
             "insufficient_data",
         ],

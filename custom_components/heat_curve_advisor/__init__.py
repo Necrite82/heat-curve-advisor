@@ -76,8 +76,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
         hass.config_entries.async_update_entry(entry, unique_id=circuit)
     coordinator = HeatCurveCoordinator(hass, entry)
     await coordinator.async_load()
-    await coordinator.async_config_entry_first_refresh()
 
+    # Before the first analysis: a stop value still owed must not wait for it.
     conf = coordinator.conf
     coordinator.virtual = None
     # Also without rooms: a stop value from before may still be owed.
@@ -99,6 +99,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
         )
         coordinator.virtual = manager
         await manager.async_start()
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        if coordinator.virtual is not None:
+            await coordinator.virtual.async_shutdown()
+        raise
 
     entry.runtime_data = coordinator
     # Costs are booked per finished hour: refresh shortly after each full hour.
@@ -185,6 +191,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
         # Export failed: keep the internal copy (it is also in every HA backup).
         return
     await store.async_remove()
+    await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history").async_remove()
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.costs").async_remove()
 
 

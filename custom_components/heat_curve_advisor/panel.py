@@ -20,6 +20,7 @@ import voluptuous as vol
 from .analysis.curves import MODELS
 from .analysis.sources import FUEL_SOURCES, profile
 from .const import (
+    CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_DATA_FROM,
     CONF_FLOW_TARGET,
@@ -35,6 +36,7 @@ from .const import (
     DOMAIN,
 )
 from .settings import (
+    ws_applied,
     ws_config,
     ws_restore_apply,
     ws_restore_preview,
@@ -55,7 +57,7 @@ async def async_setup_panel(hass: HomeAssistant) -> None:
         websocket_api.async_register_command(hass, ws_data)
         websocket_api.async_register_command(hass, ws_config)
         websocket_api.async_register_command(hass, ws_update)
-        for command in (ws_restore_preview, ws_restore_apply, ws_stop_automatic):
+        for command in (ws_applied, ws_restore_preview, ws_restore_apply, ws_stop_automatic):
             websocket_api.async_register_command(hass, command)
         state["static"] = True
     # Without web server or frontend (e.g. minimal test setups) there is no
@@ -173,6 +175,8 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "model": model_key if model_cls else None,
             "params": params,
             "free": free,
+            # without an entity: taken over when the user confirms a change
+            "typed": [k for k in params if k not in conf.get(CONF_CURVE_ENTITIES, {})],
             "max_flow": conf.get(CONF_MAX_FLOW),
             "measured": None
             if curve is None

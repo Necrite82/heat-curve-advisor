@@ -50,7 +50,7 @@ Heating curve models: Bosch/Buderus (design, foot point, offset), Viessmann (slo
 | 2 | Heat source, emitters | Decides efficiency figures, cost rules of thumb, usual spread and hints. |
 | 2 | Design outdoor temperature | Coldest outdoor temperature the house is designed for (heat load report). |
 | 2 | Flow target / flow / return | Flow target is required; flow and return enable spread and return checks. |
-| 2 | Max. flow temperature | Upper limit of your system; recommendations never exceed it. If it is not enough, the result is "Maximum flow reached". |
+| 2 | Max. flow temperature | Upper limit of your system; recommendations never exceed it on the curve (checked down to −10 °C or the coldest temperature the curve is set for). If it is not enough, the result is "Maximum flow reached". |
 | 2 | Heating curve type | Model used to translate recommendations into your controller's terms. |
 | 3 | Curve parameters | Current values; optionally the entities that hold them (changes are then detected automatically). |
 | 4 | Energy and status | Heat/electricity meters, status entities that disturb the analysis (hot water, defrost …), compressor/burner on/off, sun sensor, fuel meter, price source, fixed costs, PV share. |
@@ -77,12 +77,21 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 - Costs are booked per **finished hour** with the price valid in that hour and stored; a later price or supplier change never changes the past.
 - The sidebar page refreshes every 5 minutes; live values (now, room temperatures) update immediately.
 
+## Applying a recommendation
+
+- Set the new values on your heating and press **Done – I changed it** on the page. Curve values you typed in (without an entity) are taken over into the settings. If you set something else, enter it there yourself.
+- The button **I changed the heating curve** only starts the observation and takes over no values.
+- A recommendation changes the values by one safe step at most (e.g. design 2 K, offset 1 K) and only appears if it brings the rooms noticeably closer to their targets.
+- "Controller at its limit": the curve values are at the end of the range the controller allows.
+
 ## Virtual room sensor: what happens when writing
 
 - A value is written at most every 5 minutes and only if the controller does not have it yet. If the target entity shows something else (e.g. after the controller restarted), it is written again.
 - The **stop value** is written when you switch writing off, when fewer than two rooms report, when the integration reloads or Home Assistant stops. If that fails, it is repeated every 5 minutes, also after a restart. Until then there is a message under Repairs.
 - An unavailable target entity counts as a failure, not as written.
+- If the controller does not answer within 30 seconds, that counts as a failure.
 - At least two rooms from the room list are required.
+- Restoring the original settings always leaves the target entity out.
 
 ## Entities
 
@@ -91,7 +100,7 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 | Heat loss (kW/K), heating limit, heat load at −10/−15/−20 °C | Building model (−15/−20 disabled by default) |
 | Curve slope, flow at 0 °C, max. flow reached at | Measured heating curve |
 | Bottleneck room | Room with the largest shortfall when it gets cold |
-| Recommendation | `ok`, `change`, `room_level`, `flow_limit`, `observing`, `insufficient_data`; attributes with old/new parameters, cost impact, reasons, rooms too cool/warm |
+| Recommendation | `ok`, `change`, `room_level`, `flow_limit`, `param_limit`, `observing`, `insufficient_data`; attributes with old/new parameters, cost impact, reasons, rooms too cool/warm |
 | COP at 0 °C, seasonal efficiency, spread, hot water share, starts per day, hours with low return | Efficiency (only those that fit the heat source are created) |
 | Heating costs today, energy today | Costs and energy of the finished hours today |
 | Original settings saved, data hours | Diagnostics |
@@ -131,13 +140,14 @@ period: day
 
 ## Prices and units
 
-- Price entities may be per kWh, Wh, MWh, MJ or GJ, or per m³, litre or kg, in the currency or in cents. Other units (e.g. €/month) are refused.
+- Price entities may be per kWh, Wh, MWh, MJ or GJ, or per m³, litre, kg or tonne, in the currency or in cents. Other units (e.g. €/month) are refused; if the unit changes later, there is a message under Repairs.
 - If the price sensor fails, the last known price is used.
 - With several tariffs in the Energy dashboard each hour is weighted by the import of the meters.
 
 ## Known limitations
 
 - The page and the parameters work in °C, even if Home Assistant is set to °F; sensors and entities in °F are converted.
+- Home Assistant keeps states for 10 days by default. Curve overrides and hot water/defrost times from **before** the installation are therefore only known that far back; from the installation on, the integration remembers these hours. If in doubt, set "Use data from".
 - Recommendations are only as good as the room sensors: sensors near heat sources, in the sun or next to a wood stove distort the result (mark such rooms as "extra heat").
 - With nights at similar outdoor temperatures only a parallel shift can be judged; steeper/flatter needs colder nights.
 - Hybrid systems (heat pump + boiler) are not evaluated separately yet.
@@ -151,7 +161,7 @@ period: day
 |---|---|
 | "Not enough data" for days | Check the learning view: it names what is missing (hours after a change, night hours per room, curve data). Sensors need long-term statistics. |
 | Repair "no statistics" | The sensor has no `state_class`. Choose another sensor or add the state class. |
-| Room shows "not analysed yet" | Fewer than 24 night hours (23–6) for this room so far, or values above the "ignore above" limit. |
+| Room shows "not analysed yet" | Fewer than 12 night hours for this room so far (the night is defined in the settings; a recommendation needs 24), or values above the "ignore above" limit. |
 | No costs | Choose a price source in the settings; with "as in the Energy dashboard" a grid price must be set there. |
 | Hint "spread low" although everything is fine | The usual band depends on heat source and emitters – check both settings. Single hints can be ignored under Repairs. |
 | Sidebar page empty after an update | Reload the page or close and reopen the app. |

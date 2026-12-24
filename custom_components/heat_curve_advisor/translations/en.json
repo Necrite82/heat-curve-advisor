@@ -549,7 +549,8 @@
           "room_level": "Check single room",
           "observing": "Observing after change",
           "insufficient_data": "Not enough data yet",
-          "flow_limit": "Maximum flow reached"
+          "flow_limit": "Maximum flow reached",
+          "param_limit": "Controller at its limit"
         }
       },
       "data_hours": {
@@ -640,6 +641,10 @@
     "advice_district_return_high": {
       "title": "District heating return mostly above {limit} °C",
       "description": "{title}: in {share} % of the heating hours the return was above {limit} °C (mean {median} °C). Many suppliers require a low return temperature; check your connection conditions. A lower heating curve or hydronic balancing usually helps. Advice only – nothing is changed."
+    },
+    "price_unit": {
+      "title": "Unit of the price cannot be used",
+      "description": "The unit \"{unit}\" of `{entity}` is no price per kWh, m³, litre, kg or tonne. Until this is fixed no costs are booked. Please choose another price entity or a fixed price in the settings."
     }
   },
   "exceptions": {

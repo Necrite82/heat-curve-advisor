@@ -52,14 +52,19 @@ def test_recommendation_never_exceeds_max_flow():
     model = BuderusCurve({"design": 55.0, "footpoint": 25.0, "offset": 0.0})
     free = recommend(rooms, -1.0, model, 80)
     assert free.status == "change"
-    assert model.vl(-10, {**model.params, **free.params_new}) > 57
+    assert model.vl(-10, {**model.params, **free.params_new}) > 56
     capped = recommend(rooms, -1.0, model, 56)
-    assert capped.status == "change" and capped.kind == "flatter"
+    assert capped.status == "change"
     assert "max_flow" in capped.reasons
     assert model.vl(-10, {**model.params, **capped.params_new}) <= 56
-    # every room equally cold: only a parallel shift helps, and that is not possible
-    level = [_room(r, -10.0, 8.0, 0.0, 19.5) for r in "abc"]
-    limit = recommend(level, -1.0, model, 55)
+    # every room equally cold: warmer in mild weather is still possible
+    level = [_room(r, -10.0, 8.0, 0.0, 20.0) for r in "abc"]
+    mild = recommend(level, -1.0, model, 55)
+    assert mild.status == "change" and mild.params_new == {"design": 53, "offset": 1}
+    assert mild.d_warm > 0.5 and "max_flow" in mild.reasons
+    # too cold only in frost, where the curve is at the maximum: no way
+    frost = [_room(r, -10.0, 8.0, 0.1, 20.5) for r in "abc"]
+    limit = recommend(frost, -1.0, model, 55)
     assert limit.status == "flow_limit"
     assert limit.params_new == {} and limit.d_cold == 0
 

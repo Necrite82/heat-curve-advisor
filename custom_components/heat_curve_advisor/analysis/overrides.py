@@ -24,6 +24,24 @@ def _hours(start: datetime, end: datetime) -> set[float]:
     return out
 
 
+def merge_history(
+    stored: dict[str, float], fresh: dict[float, float], start: datetime, settled: datetime
+) -> tuple[dict[float, float], dict[str, float]]:
+    """Add hours known from earlier to those found now: (all, to be stored).
+
+    Home Assistant keeps states for 10 days by default, but statistics for
+    ever. Hours before `settled` cannot change any more and are remembered, so
+    a boost or a hot water hour stays known for the whole analysis period.
+    """
+    merged = dict(fresh)
+    for key, value in stored.items():
+        ts = float(key)
+        if ts >= start.timestamp():
+            merged[ts] = max(value, merged.get(ts, 0.0))
+    keep = {str(ts): round(v, 3) for ts, v in merged.items() if ts < settled.timestamp()}
+    return merged, dict(sorted(keep.items()))
+
+
 def lasting_value(
     changes: Iterable[tuple[datetime, float | None]],
     start: datetime,

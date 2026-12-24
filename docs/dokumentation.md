@@ -50,7 +50,7 @@ Heizkurven-Modelle: Bosch/Buderus (Auslegung, Fußpunkt, Anhebung), Viessmann (N
 | 2 | Wärmeerzeuger, Heizflächen | Bestimmen Effizienz-Werte, Kosten-Faustwerte, übliche Spreizung und Hinweise. |
 | 2 | Norm-Außentemperatur | Kälteste Außentemperatur, für die das Haus ausgelegt ist (Heizlast-Bericht). |
 | 2 | Vorlauf-Soll / Vorlauf / Rücklauf | Vorlauf-Soll ist Pflicht; Vorlauf und Rücklauf ermöglichen Spreizungs- und Rücklauf-Prüfung. |
-| 2 | Max. Vorlauf | Obergrenze deiner Anlage; Empfehlungen überschreiten sie nie. Reicht sie nicht, heißt es „Max. Vorlauf erreicht“. |
+| 2 | Max. Vorlauf | Obergrenze deiner Anlage; Empfehlungen überschreiten sie auf der Kurve nie (geprüft bis −10 °C bzw. bis zur kältesten Temperatur, für die die Kurve eingestellt ist). Reicht sie nicht, heißt es „Max. Vorlauf erreicht“. |
 | 2 | Heizkurven-Art | Modell, mit dem Empfehlungen in die Begriffe deiner Regelung übersetzt werden. |
 | 3 | Kurven-Parameter | Aktuelle Werte; optional die Entitäten dazu (Änderungen werden dann automatisch erkannt). |
 | 4 | Energie und Status | Wärme-/Stromzähler, störende Status-Entitäten (Warmwasser, Abtauen …), Verdichter/Brenner, Sonne, Brennstoff-Zähler, Preisquelle, feste Kosten, PV-Anteil. |
@@ -77,12 +77,21 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 - Kosten werden je **abgeschlossener Stunde** mit dem Preis dieser Stunde festgeschrieben; ein späterer Preis- oder Anbieterwechsel ändert die Vergangenheit nie.
 - Die Seite lädt alle 5 Minuten neu; Live-Werte (jetzt, Raumtemperaturen) sofort.
 
+## Empfehlung umsetzen
+
+- Stelle die neuen Werte an der Heizung ein und drücke auf der Seite **Erledigt – ich habe es eingestellt**. Eingetippte Kurvenwerte (ohne Entität) übernimmt die Seite dabei in die Einstellungen. Hast du etwas anderes eingestellt, trage es dort selbst ein.
+- Der Button **Ich habe die Heizkurve geändert** startet nur die Beobachtung und übernimmt keine Werte.
+- Eine Empfehlung ändert die Werte höchstens um einen sicheren Schritt (z. B. Auslegung 2 K, Anhebung 1 K) und kommt nur, wenn sie die Räume spürbar näher ans Ziel bringt.
+- „Regler am Anschlag“: Die Kurvenwerte sind am Ende des Bereichs, den die Regelung zulässt.
+
 ## Virtueller Raumfühler: was beim Schreiben passiert
 
 - Geschrieben wird höchstens alle 5 Minuten und nur, wenn die Regelung den Wert noch nicht hat. Zeigt die Ziel-Entität etwas anderes (z. B. nach einem Neustart der Regelung), wird erneut geschrieben.
 - Der **Wert beim Stoppen** wird geschrieben, wenn du ausschaltest, keine zwei Räume mehr melden, die Integration neu lädt oder Home Assistant beendet wird. Klappt das nicht, wird es alle 5 Minuten wiederholt, auch nach einem Neustart. Solange steht eine Meldung unter Reparaturen.
 - Eine nicht verfügbare Ziel-Entität zählt als Fehler, nicht als geschrieben.
+- Antwortet die Regelung 30 Sekunden lang nicht, zählt das als Fehler.
 - Nötig sind mindestens zwei Räume aus der Raumliste.
+- Beim Zurücksetzen auf die Ausgangswerte bleibt die Ziel-Entität immer außen vor.
 
 ## Entitäten
 
@@ -91,7 +100,7 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 | Wärmeverlust (kW/K), Heizgrenze, Heizlast bei −10/−15/−20 °C | Gebäudemodell (−15/−20 standardmäßig aus) |
 | Kurvensteigung, Vorlauf bei 0 °C, max. Vorlauf erreicht bei | Gemessene Heizkurve |
 | Engpassraum | Raum mit der größten Unterschreitung bei Kälte |
-| Empfehlung | `ok`, `change`, `room_level`, `flow_limit`, `observing`, `insufficient_data`; Attribute mit Parametern alt/neu, Kostenwirkung, Gründen, zu kühlen/warmen Räumen |
+| Empfehlung | `ok`, `change`, `room_level`, `flow_limit`, `param_limit`, `observing`, `insufficient_data`; Attribute mit Parametern alt/neu, Kostenwirkung, Gründen, zu kühlen/warmen Räumen |
 | Arbeitszahl bei 0 °C, Nutzungsgrad, Spreizung, Warmwasser-Anteil, Starts pro Tag, Stunden mit niedrigem Rücklauf | Effizienz (nur die, die zum Wärmeerzeuger passen) |
 | Heizkosten heute, Energie heute | Kosten und Energie der abgeschlossenen Stunden von heute |
 | Ausgangswerte gespeichert, Datenstunden | Diagnose |
@@ -131,13 +140,14 @@ period: day
 
 ## Preise und Einheiten
 
-- Preis-Entitäten dürfen je kWh, Wh, MWh, MJ oder GJ sowie je m³, Liter oder kg angegeben sein, in der Währung oder in Cent. Andere Einheiten (z. B. €/Monat) werden abgelehnt.
+- Preis-Entitäten dürfen je kWh, Wh, MWh, MJ oder GJ sowie je m³, Liter, kg oder Tonne angegeben sein, in der Währung oder in Cent. Andere Einheiten (z. B. €/Monat) werden abgelehnt; ändert sich die Einheit später, steht eine Meldung unter Reparaturen.
 - Fällt der Preissensor aus, gilt der letzte bekannte Preis.
 - Bei mehreren Tarifen im Energie-Dashboard wird jede Stunde nach dem Bezug der Zähler gewichtet.
 
 ## Bekannte Grenzen
 
 - Seite und Parameter rechnen in °C, auch wenn Home Assistant auf °F steht; Sensoren und Entitäten in °F werden umgerechnet.
+- Home Assistant hebt Zustände standardmäßig nur 10 Tage auf. Vorübergehend verstellte Kurven und Warmwasser-/Abtauzeiten von **vor** der Installation sind deshalb nur so weit zurück erkennbar; ab der Installation merkt sich die Integration diese Stunden. Im Zweifel „Daten verwenden ab“ setzen.
 - Empfehlungen sind nur so gut wie die Raumfühler: Fühler an Wärmequellen, in der Sonne oder neben dem Kaminofen verfälschen das Ergebnis (solche Räume als „Fremdwärme“ markieren).
 - Bei Nächten mit ähnlicher Außentemperatur ist nur eine Parallelverschiebung bewertbar; steiler/flacher braucht kältere Nächte.
 - Hybrid-Anlagen (Wärmepumpe + Kessel) werden noch nicht getrennt ausgewertet.
@@ -151,7 +161,7 @@ period: day
 |---|---|
 | Tagelang „zu wenig Daten“ | Die Lernanzeige nennt, was fehlt (Stunden nach einer Änderung, Nachtstunden je Raum, Kurvendaten). Sensoren brauchen Langzeitstatistik. |
 | Reparatur „keine Statistik“ | Dem Sensor fehlt die `state_class`. Anderen Sensor wählen oder die state_class ergänzen. |
-| Raum „noch keine Auswertung“ | Bisher weniger als 24 Nachtstunden (23–6 Uhr) für diesen Raum, oder Werte über der Grenze „ignorieren über“. |
+| Raum „noch keine Auswertung“ | Bisher weniger als 12 Nachtstunden für diesen Raum (die Nachtzeit steht in den Einstellungen; für eine Empfehlung braucht es 24), oder Werte über der Grenze „ignorieren über“. |
 | Keine Kosten | Preisquelle in den Einstellungen wählen; bei „wie im Energie-Dashboard“ muss dort beim Stromnetz ein Preis hinterlegt sein. |
 | Hinweis „Spreizung niedrig“, obwohl alles passt | Die übliche Spanne hängt von Wärmeerzeuger und Heizflächen ab – beides prüfen. Einzelne Hinweise lassen sich unter Reparaturen ignorieren. |
 | Seite nach einem Update leer | Seite neu laden bzw. App schließen und neu öffnen. |

@@ -392,6 +392,27 @@ def _entry(hass: HomeAssistant, entry_id: str):
 
 
 @websocket_api.websocket_command(
+    {
+        vol.Required("type"): f"{DOMAIN}/applied",
+        vol.Required("entry_id"): str,
+        # what the page showed; other values are never taken over
+        vol.Required("params"): {str: vol.Coerce(float)},
+    }
+)
+@websocket_api.async_response
+async def ws_applied(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """The user has set the recommendation: start observing, take over typed values."""
+    entry = _entry(hass, msg["entry_id"])
+    if entry is None:
+        connection.send_error(msg["id"], "not_found", "Entry not loaded")
+        return
+    ok = await entry.runtime_data.async_applied(msg["params"])
+    connection.send_result(msg["id"], {"applied": ok})
+
+
+@websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/config", vol.Required("entry_id"): str}
 )
 @websocket_api.require_admin

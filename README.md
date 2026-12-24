@@ -16,7 +16,7 @@ A Home Assistant custom integration that analyses how well the **heating curve o
 - **Advises, does not control:** by default nothing is written to your heating system. The only exception (a virtual room sensor) must be enabled explicitly by you.
 - **Honest numbers:** every value shows its data basis and quality. Not enough data → no value instead of a guess.
 
-## Planned features
+## Features
 
 - Building heat loss (kW/K), heating limit and design heat load at −10/−15/−20 °C
 - Measured heating curve vs. configured curve
@@ -25,8 +25,9 @@ A Home Assistant custom integration that analyses how well the **heating curve o
 - Efficiency: COP vs. outdoor temperature, cycling, flow/return spread, DHW share
 - Multiple heating circuits (radiators, underfloor, mixed)
 - Flexible metering concepts (separate meters, cascades, internal values) and tariffs
-- Frost preview from weather forecast
 - Interactive sidebar panel with "what if" curve sliders
+
+Planned: frost preview from the weather forecast, separate analysis of hybrid systems.
 
 **Documentation:** [docs/documentation.md](docs/documentation.md) – setup and settings, data updates, entities, examples, known limitations, troubleshooting, removal.
 
@@ -42,7 +43,7 @@ See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
 
 The first useful results need about one to two weeks of heating data (long-term statistics). Nothing is changed on your heating system.
 
-### What version 0.7 provides
+### What it provides
 
 - Sensors: building heat loss, heating limit, heat load at −10/−15/−20 °C, measured curve slope and flow at 0 °C, outdoor temperature at which the max. flow is reached, bottleneck room, recommendation (with parameters old/new, reasons and cost impact), hours of data
 - **Sidebar page "Heat Curve Advisor"**: mode (advice only / writes automatically), recommendation with old → new values and reasons, interactive heating curve with "what if" sliders, rooms and building figures
@@ -58,7 +59,7 @@ The first useful results need about one to two weeks of heating data (long-term 
 - **Heat sources**: air/ground source heat pump, gas/oil condensing or non-condensing boiler, pellets/wood, district heating. Efficiency figures, the cost per K flow temperature (rule of thumb per heat source until own data exists), the usual flow/return spread (per heat source and emitter) and the hints follow the heat source. Boilers can use a fuel meter (m³, litres, kg or kWh) – the heat is then estimated and marked as such. Design outdoor temperature configurable.
 - Boilers: seasonal efficiency (with heat meter), condensing check (share of heating hours with return below 55 °C). District heating: return temperature check. Ground source heat pumps: own cost per K from COP vs. flow − brine temperature
 - **Efficiency**: daily COP over outdoor temperature (with chart), heating and hot water COP for the period, hot water share, flow/return spread, compressor starts per day and mean runtime (optional on/off entity)
-- The cost of 1 K more flow temperature is taken from your own COP data (COP vs. lift) when it is good enough, otherwise the rule of thumb of 2.5 % per K
+- The cost of 1 K more flow temperature is taken from your own COP data (COP vs. lift) when it is good enough, otherwise a rule of thumb per heat source (2.5 % per K for heat pumps)
 - Optional sun sensor (measured PV power, PV yield or irradiance): nights after sunny days count less in the room analysis
 - **Advice under Repairs** (can be switched off, single hints can be ignored): max. flow reached before the design temperature, room too cold in frost, spread constantly low/high, curve higher than needed with possible saving
 - Repairs for sensors without long-term statistics, anonymised diagnostics

@@ -41,7 +41,7 @@ from .analysis.curves import build_model, param_celsius
 from .analysis.data import HourRecord
 from .analysis.efficiency import count_starts
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
-from .analysis.overrides import analyse_param_history, lasting_value
+from .analysis.overrides import analyse_param_history, lasting_value, merge_history
 from .analysis.rooms import RoomConfig
 from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS, fuel_factor
 from .const import (
@@ -152,6 +152,13 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self._store: Store[dict[str, Any]] = Store(
             hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
+        # Hours with overrides and status flags, older than the state history.
+        self._history_store: Store[dict[str, Any]] = Store(
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history"
+        )
+        self._history: dict[str, dict[str, float]] = {}
+        # Every target the virtual sensor ever had: measurements, no settings.
+        self.virtual_targets: set[str] = set()
         self.changes: list[dict[str, Any]] = []
         self._last_params: dict[str, float] | None = None
         self.current_params: dict[str, float] = {}
@@ -205,6 +212,8 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self._last_params = stored.get("params")
         self.baseline = stored.get("baseline")
         self.pre_restore = stored.get("pre_restore")
+        self.virtual_targets = set(stored.get("virtual_targets", []))
+        self._history = await self._history_store.async_load() or {}
         await self.costs.async_load()
 
     async def _async_save(self) -> None:
@@ -215,6 +224,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                     "params": self._last_params,
                     "baseline": self.baseline,
                     "pre_restore": self.pre_restore,
+                    "virtual_targets": sorted(self.virtual_targets),
                 }
             )
         except HomeAssistantError as err:  # e.g. disk full: keep analysing
@@ -241,7 +251,16 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             for e in er.async_entries_for_device(ent_reg, device_id):
                 if e.domain in ("number", "select") and not e.disabled_by:
                     ids.add(e.entity_id)
-        ids.discard(conf.get(CONF_VIRTUAL_TARGET))
+        return ids - self._measurements()
+
+    def _measurements(self) -> set[str]:
+        """Targets of the virtual sensor: writing an old room value back would
+        leave the controller on a frozen temperature."""
+        ids = set(self.virtual_targets)
+        if target := self.conf.get(CONF_VIRTUAL_TARGET):
+            ids.add(target)
+        if self.virtual is not None and self.virtual.active:
+            ids.add(self.virtual.active["target"])
         return ids
 
     def _states(self, ids: set[str]) -> dict[str, tuple[str | None, dict[str, Any]]]:
@@ -254,6 +273,15 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
 
     async def async_update_baseline(self, force: bool = False) -> None:
         """Take the baseline once; later only add values that were missing."""
+        measurements = self._measurements()
+        dirty = measurements != self.virtual_targets
+        self.virtual_targets = measurements
+        for saved in (self.baseline, self.pre_restore):
+            for eid in measurements & set((saved or {}).get("entities", {})):
+                del saved["entities"][eid]  # type: ignore[index]
+                dirty = True
+        if dirty:
+            await self._async_save()
         snapshot = capture(self._states(self.settings_entities()))
         if self.baseline is None or force:
             self.baseline = {
@@ -277,7 +305,8 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         source "pre_restore": undo the last restore.
         """
         saved = self.baseline if source == "baseline" else self.pre_restore
-        entities = (saved or {}).get("entities", {})
+        skip = self._measurements()
+        entities = {k: v for k, v in (saved or {}).get("entities", {}).items() if k not in skip}
         return plan_restore(entities, self._states(set(entities)))
 
     async def async_restore(
@@ -311,6 +340,37 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         if done:
             await self.async_mark_changed("restore")
         return done, skipped, failed
+
+    async def async_applied(self, expected: dict[str, float]) -> bool:
+        """The user has set the recommended values on the controller.
+
+        Parameters without an entity were typed into the setup; they take over
+        the new values, otherwise the next advice would start from old ones.
+        Returns False if the recommendation is no longer the one shown.
+        """
+        rec = self.data.recommendation if self.data else None
+        if rec is None or rec.params_new != expected:
+            return False
+        entities = self.conf.get(CONF_CURVE_ENTITIES, {})
+        typed = {k: v for k, v in rec.params_new.items() if k not in entities}
+        if not typed:
+            await self.async_mark_changed("button")
+            return True
+        self.current_params = {**self.current_params, **typed}
+        self._last_params = dict(self.current_params)
+        self.changes.append(
+            {
+                "ts": dt_util.utcnow().isoformat(),
+                "source": "button",
+                "params": self.current_params,
+            }
+        )
+        await self._async_save()
+        conf = self.conf
+        conf[CONF_CURVE_PARAMS] = {**conf.get(CONF_CURVE_PARAMS, {}), **typed}
+        # The update listener reloads the entry.
+        self.hass.config_entries.async_update_entry(self.config_entry, options=conf)
+        return True
 
     async def async_mark_changed(self, source: str = "button") -> None:
         """Record that the user changed the heating curve now."""
@@ -438,7 +498,13 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         conf = self.conf
         end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
         start = end - timedelta(days=int(conf.get(CONF_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS)))
-        temporary = await self._detect_param_change(start, dt_util.utcnow())
+        found = await self._detect_param_change(start, dt_util.utcnow())
+        # A change is told from an override after 12 h; then the past is final.
+        settled = end - timedelta(days=2)
+        history_new: dict[str, dict[str, float]] = {}
+        temporary, history_new["temporary"] = merge_history(
+            self._history.get("temporary", {}), dict.fromkeys(found, 1.0), start, settled
+        )
         await self.async_update_baseline()
         rooms_conf: dict[str, dict[str, Any]] = conf.get(CONF_ROOMS, {})
         # One sensor may serve several fields (e.g. target = actual flow).
@@ -483,6 +549,16 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             )
             for entity_id, states in hist.items():
                 flags[entity_id] = on_fractions(states, start, end)
+        for entity_id in flag_ids:
+            flags[entity_id], history_new[entity_id] = merge_history(
+                self._history.get(entity_id, {}), flags.get(entity_id, {}), start, settled
+            )
+        if history_new != self._history:
+            self._history = history_new
+            try:
+                await self._history_store.async_save(history_new)
+            except HomeAssistantError as err:
+                _LOGGER.error("Could not store the override history: %s", err)
 
         hours = self._build_hours(stats, temp_ids, energy_ids, rooms_conf, flags)
         if fuel_id:

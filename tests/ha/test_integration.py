@@ -278,7 +278,10 @@ async def test_remove_keeps_heating_and_saves_backup(hass: HomeAssistant, tmp_pa
     """Deleting writes nothing, saves the original settings and notifies."""
     from unittest.mock import patch
 
+    from pytest_homeassistant.common import async_mock_service
+
     _states(hass)
+    calls = async_mock_service(hass, "number", "set_value")
     entry = MockConfigEntry(domain=DOMAIN, title="House", data=CONFIG)
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -291,6 +294,7 @@ async def test_remove_keeps_heating_and_saves_backup(hass: HomeAssistant, tmp_pa
     files = list(tmp_path.glob("heat_curve_advisor_backup_*.json"))
     assert len(files) == 1
     assert '"design": 55' in files[0].read_text(encoding="utf-8")
+    assert calls == []
 
 
 async def test_restore_websocket_writes_only_previewed(hass: HomeAssistant, hass_ws_client) -> None:

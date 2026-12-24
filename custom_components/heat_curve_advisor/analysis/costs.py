@@ -60,28 +60,40 @@ def hourly_prices(
 
 
 # Subunits of common currencies: 100 of them are one unit.
-_CENTS = {"ct", "c", "¢", "cent", "cents", "p", "pence", "öre", "øre", "ore", "gr", "rp", "rp."}
-_ENERGY = {"wh": 1000.0, "kwh": 1.0, "mwh": 0.001, "mj": 3.6, "gj": 0.0036}
-_FUEL_UNITS = {"m³", "m3", "l", "kg"}
+_CENTS = {"ct", "c", "¢", "cent", "cents", "p", "pence", "öre", "øre", "ore", "gr", "rp", "snt"}
+_ENERGY = {
+    "wh": 1000.0,
+    "kwh": 1.0,
+    "mwh": 0.001,
+    "mj": 3.6,
+    "gj": 0.0036,
+    "therm": 1 / 29.3071,
+}
+# per m³ (also "standard" m³), litre or kg
+_FUEL_UNITS = {"m³": 1.0, "m3": 1.0, "smc": 1.0, "sm³": 1.0, "l": 1.0, "kg": 1.0, "t": 0.001}
 
 
 def price_unit(unit: str | None) -> tuple[float, bool | None] | None:
     """(factor to currency per kWh or fuel unit, is it per energy?) of a price unit.
 
     "EUR/kWh" -> (1, True), "ct/kWh" -> (0.01, True), "EUR/MWh" -> (0.001, True),
-    "EUR/m³" -> (1, False). Without a "/" (e.g. a number helper) the value is
-    taken as it is: (1, None). Returns None if the unit is no price per amount.
+    "EUR/m³" -> (1, False), "EUR/t" -> (0.001, False). Without a "/"
+    (e.g. a number helper) the value is taken as it is: (1, None). Returns None
+    if the unit is no price per amount.
     """
     text = str(unit or "").strip().lower()
     money, slash, amount = text.partition("/")
     money, amount = money.strip(), amount.strip()
-    factor = 0.01 if money in _CENTS else 1.0
+    money = money.rstrip(".").replace(" ", "")
+    # also "EURct", "c€", "€-cent"
+    cents = money in _CENTS or money.endswith(("ct", "cent", "cents")) or money in ("c€", "c$")
+    factor = 0.01 if cents else 1.0
     if not slash:
         return factor, None
     if amount in _ENERGY:
         return factor * _ENERGY[amount], True
     if amount in _FUEL_UNITS:
-        return factor, False
+        return factor * _FUEL_UNITS[amount], False
     return None
 
 

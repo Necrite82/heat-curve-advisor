@@ -27,7 +27,7 @@ const TXT = {
     hoursOf: "{h} von {n} Stunden",
     learnHint: "Nach einer Änderung wartet der Assistent, bis genug Stunden mit der neuen Einstellung vorliegen. Kalte Nächte helfen.",
     waitTitle: "Stunden gesammelt – es fehlen noch passende Nächte",
-    blocked: { rooms: "Für die Räume braucht es mindestens 24 Nachtstunden (23–6 Uhr) je Raum ohne Warmwasser- und Abtauzeiten. Die bisherigen Nächte lagen bei {a} bis {b} °C. Die erste Empfehlung kommt, sobald genug Nächte da sind.", curve: "Die gemessene Heizkurve ist noch zu ungenau (zu wenige oder zu ähnliche Heizstunden). Die erste Empfehlung kommt nach weiteren Heizstunden." },
+    blocked: { rooms: "Für die Räume braucht es mindestens 24 Nachtstunden je Raum (die Nachtzeit steht in den Einstellungen). Die bisherigen Nächte lagen bei {a} bis {b} °C. Die erste Empfehlung kommt, sobald genug Nächte da sind.", curve: "Die gemessene Heizkurve ist noch zu ungenau (zu wenige oder zu ähnliche Heizstunden). Die erste Empfehlung kommt nach weiteren Heizstunden." },
     sure: "Schon sicher: Dein Haus verliert {h} kW je Grad Unterschied, bei −10 °C brauchst du etwa {l} kW.",
     rec: "Empfehlung",
     ok: "Kurve passt",
@@ -65,6 +65,13 @@ const TXT = {
     done: "Erledigt – ich habe es eingestellt",
     show: "Im Diagramm zeigen",
     pressed: "Gemerkt. Die Beobachtung beginnt.",
+    outdated: "Die Empfehlung hat sich inzwischen geändert. Bitte die neuen Werte ansehen.",
+    typedHint: "Eingetippte Kurvenwerte übernimmt die Seite dabei in die Einstellungen. Hast du etwas anderes eingestellt, trage es dort selbst ein.",
+    paramLimit: "Regler am Anschlag",
+    paramLimitText: "Die Räume weichen vom Ziel ab, aber die Kurvenwerte sind am Ende des Bereichs, den die Regelung zulässt. Stimmen die Werte in den Einstellungen? Sonst Ventile, Heizkörper und Fußpunkt prüfen.",
+    okStep: "Keine Änderung sinnvoll",
+    okTextStep: "Die Räume liegen nicht genau am Ziel, aber kein einzelner Schritt an der Kurve bringt sie spürbar näher heran.",
+    discardAsk: "Ungespeicherte Einstellungen verwerfen?",
     curve: "Deine Heizkurve",
     now: "Außen {t} °C · Vorlauf-Soll {v} °C",
     set: "eingestellt", measured: "gemessen", before: "vor der Änderung", whatIf: "Was wäre wenn", maxFlow: "max. Vorlauf",
@@ -120,7 +127,7 @@ const TXT = {
     hoursOf: "{h} of {n} hours",
     learnHint: "After a change the advisor waits until there are enough hours with the new setting. Cold nights help.",
     waitTitle: "Hours collected – suitable nights still missing",
-    blocked: { rooms: "The rooms need at least 24 night hours (11 pm–6 am) each, without hot water and defrost times. So far the nights were at {a} to {b} °C. The first recommendation follows once there are enough nights.", curve: "The measured heating curve is not precise enough yet (too few or too similar heating hours). The first recommendation follows after more heating hours." },
+    blocked: { rooms: "The rooms need at least 24 night hours each (the night is defined in the settings). So far the nights were at {a} to {b} °C. The first recommendation follows once there are enough nights.", curve: "The measured heating curve is not precise enough yet (too few or too similar heating hours). The first recommendation follows after more heating hours." },
     sure: "Already clear: your house loses {h} kW per degree of difference; at −10 °C you need about {l} kW.",
     rec: "Recommendation",
     ok: "The curve fits",
@@ -156,6 +163,13 @@ const TXT = {
     done: "Done – I changed it",
     show: "Show in the chart",
     pressed: "Noted. Observation starts now.",
+    outdated: "The recommendation has changed in the meantime. Please look at the new values.",
+    typedHint: "Curve values you typed in are taken over into the settings. If you set something else, enter it there yourself.",
+    paramLimit: "Controller at its limit",
+    paramLimitText: "The rooms are off target, but the curve values are at the end of the range the controller allows. Are the values in the settings right? Otherwise check valves, radiators and the foot point.",
+    okStep: "No useful change",
+    okTextStep: "The rooms are not exactly on target, but no single step of the curve would bring them noticeably closer.",
+    discardAsk: "Discard unsaved settings?",
     curve: "Your heating curve",
     now: "Outdoor {t} °C · flow target {v} °C",
     set: "set", measured: "measured", before: "before the change", whatIf: "What if", maxFlow: "max. flow",
@@ -321,13 +335,24 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   num(v, d = 1) { return v == null ? "–" : Number(v).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: d, maximumFractionDigits: d }); }
   // `background`: not asked for by the user, so never redraw a form being edited.
   async _load(background = false) {
-    try { this._data = await this._hass.callWS({ type: "heat_curve_advisor/data" }); }
-    catch (e) { this._data = { entries: [], error: String(e?.message || e) }; }
-    if (background && this._tab === "settings" && this._view && this.e?.entry_id === this._view.entryId) return;
-    this._what = null;
+    let data;
+    try { data = await this._hass.callWS({ type: "heat_curve_advisor/data" }); }
+    catch (e) { data = { entries: [], error: String(e?.message || e) }; }
+    const shown = this.e;
+    const now = data.entries.find((y) => y.entry_id === shown?.entry_id);
+    // Connection lost or entry reloading: keep what is shown, the next load follows.
+    if (background && shown && !now) return;
+    this._data = data;
+    if (background && this._tab === "settings" && this._view) return;
+    // Values being tried out stay, unless the curve itself has changed.
+    if (!background || JSON.stringify(now?.curve?.params) !== JSON.stringify(shown?.curve?.params)) this._what = null;
+    if (!background) this._id = this.e?.entry_id ?? null;
+    if (this.e?.recommendation?.status === "observing" || Date.now() - (this._msgAt || 0) > 60000) this._msg = "";
     this._sig = null;
     this._render();
   }
+  // Leaving the settings form: ask before edits are lost.
+  _leave() { return !(this._tab === "settings" && this._view?.dirty) || window.confirm(this.t.discardAsk); }
   get e() { const x = this._data?.entries || []; return x.find((y) => y.entry_id === this._id) || x[0]; }
   state(id) {
     const s = id && this._hass.states[id];
@@ -354,12 +379,15 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       <div class="wrap">${content}</div>`;
     const mb = this.shadowRoot.querySelector("ha-menu-button");
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
-    this.shadowRoot.getElementById("refresh").onclick = () => this._load();
+    this.shadowRoot.getElementById("refresh").onclick = () => { if (this._leave()) { this._msg = ""; this._load(); } };
     const pick = this.shadowRoot.getElementById("pick");
-    if (pick) pick.onchange = (ev) => { this._id = ev.target.value; this._what = null; this._render(); };
+    if (pick) pick.onchange = (ev) => {
+      if (!this._leave()) { ev.target.value = this.e?.entry_id; return; }
+      this._id = ev.target.value; this._what = null; this._msg = ""; this._render();
+    };
     const tO = this.shadowRoot.getElementById("tabO"), tS = this.shadowRoot.getElementById("tabS");
-    if (tO) tO.onclick = () => { this._tab = "overview"; this._sig = null; this._render(); };
-    if (tS) tS.onclick = () => { this._tab = "settings"; this._render(); };
+    if (tO) tO.onclick = () => { if (!this._leave()) return; this._tab = "overview"; this._sig = null; this._render(); };
+    if (tS) tS.onclick = () => { if (this._tab === "settings") return; this._tab = "settings"; this._render(); };
     if (!e) return;
     if (this._tab === "settings") {
       this._ro?.disconnect();
@@ -372,6 +400,9 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     this._view = null;
     this._bind(e);
   }
+
+  // Decimals of a curve parameter: 0.65 must not be shown as 0.7.
+  _digits(e, key) { return (e.curve.free || []).find((f) => f.key === key)?.step < 0.1 ? 2 : 1; }
 
   // Rooms too cool and too warm at the same time: valves, not the curve.
   _dist(r) {
@@ -425,12 +456,14 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const dist = this._dist(r);
     if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(r.reasons?.includes("pending_change") ? t.pendingText : t.observingText)}</p>`;
     if (r.status === "flow_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.flowLimit)}</h2><p>${esc(t.flowLimitText)}</p>${dist}`;
-    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(t.ok)}</h2><p>${esc(dist ? t.okTextDist : t.okText)}</p>${dist}`;
+    if (r.status === "param_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.paramLimit)}</h2><p>${esc(t.paramLimitText)}</p>${dist}`;
+    if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(!dist && r.reasons?.includes("below_step") ? t.okStep : t.ok)}</h2><p>${esc(dist ? t.okTextDist : r.reasons?.includes("below_step") ? t.okTextStep : t.okText)}</p>${dist}`;
     if (r.status === "room_level") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomLevel)}</h2><p>${esc(fill(t.roomText, { r: r.room }))}</p>${dist}`;
     const keys = Object.keys(e.curve.params || {}).filter((k) => (e.curve.free || []).some((f) => f.key === k));
     const rows = keys.map((k) => {
       const o = r.params_old?.[k], n = r.params_new?.[k];
-      return `<span class="k">${esc(pname(k))}</span><span class="v">${n != null ? `<s>${this.num(o, 1)}</s>${this.num(n, 1)}` : `${this.num(e.curve.params[k], 1)} <span class="mute">(${esc(t.stays)})</span>`}</span>`;
+      const d = this._digits(e, k);
+      return `<span class="k">${esc(pname(k))}</span><span class="v">${n != null ? `<s>${this.num(o, d)}</s>${this.num(n, d)}` : `${this.num(e.curve.params[k], d)} <span class="mute">(${esc(t.stays)})</span>`}</span>`;
     }).join("");
     const sign = (v) => (v > 0 ? "+" : "") + this.num(v, 1);
     return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t[r.kind] || t.rec)}</h2>
@@ -441,7 +474,8 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       ${dist}
       <details><summary>${esc(t.why)}</summary><ul>${(r.reasons || []).map((x) => t.reasons[x]).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
       <button class="btn" id="done">${esc(t.done)}</button>${rows ? `<button class="btn ghost" id="show">${esc(t.show)}</button>` : ""}
-      ${this._msg ? `<div class="toast">${esc(this._msg)}</div>` : ""}`;
+      ${(e.curve.typed || []).some((k) => k in (r.params_new || {})) ? `<p class="mute">${esc(t.typedHint)}</p>` : ""}
+      <div class="toast" id="toast" ${this._msg ? "" : "hidden"}>${esc(this._msg)}</div>`;
   }
 
   // Costs per day for a change of `pct` percent of the heating energy (null without data)
@@ -523,9 +557,17 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   _bind(e) {
     const r = this.shadowRoot;
     const done = r.getElementById("done");
-    if (done && e.entities.curve_changed) done.onclick = async () => {
-      await this._hass.callService("button", "press", { entity_id: e.entities.curve_changed });
-      this._msg = this.t.pressed; setTimeout(() => this._load(), 1500);
+    if (done) done.onclick = async () => {
+      done.disabled = true;
+      try {
+        const res = await this._hass.callWS({ type: "heat_curve_advisor/applied", entry_id: e.entry_id, params: e.recommendation.params_new || {} });
+        this._msg = res.applied ? this.t.pressed : this.t.outdated;
+      } catch (err) { this._msg = String(err?.message || err); }
+      this._msgAt = Date.now();
+      const toast = r.getElementById("toast");
+      if (toast) { toast.textContent = this._msg; toast.hidden = false; }
+      done.disabled = false;
+      setTimeout(() => this._load(true), 2500);
     };
     const show = r.getElementById("show");
     if (show) show.onclick = () => { this._what = { ...e.curve.params, ...e.recommendation.params_new }; this._syncSliders(e); };
