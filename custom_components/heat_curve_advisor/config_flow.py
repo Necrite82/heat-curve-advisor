@@ -74,9 +74,13 @@ from .const import (
     DEFAULT_ROOM_TARGET,
     DOMAIN,
     EMITTERS,
+    FIXED_RANGE,
+    MAX_FIXED_COSTS,
+    MAX_PRICE,
     PRICE_SOURCES,
+    STOP_RANGE,
 )
-from .settings import circuit_taken, lacks_statistics, price_errors, virtual_error
+from .settings import circuit_taken, in_future, lacks_statistics, price_errors, virtual_error
 
 # Fields of the circuit and the energy step (cleared when left empty).
 CIRCUIT_KEYS = [
@@ -137,6 +141,14 @@ SKIP_REASONS = {
         "changed_since_preview": "has been changed meanwhile",
         "virtual_target": "written by automatic mode, not a setting",
     },
+}
+
+STOP_FAILED = {
+    "de": "\n\n**Achtung:** Der Wert beim Stoppen ließ sich nicht schreiben. In der "
+    "Heizungsregelung steht noch die letzte virtuelle Raumtemperatur. Bitte dort selbst "
+    "zurücksetzen.",
+    "en": "\n\n**Attention:** The stop value could not be written. The heating controller "
+    "still holds the last virtual room temperature. Please reset it there yourself.",
 }
 
 TEMP_SENSOR = selector.EntitySelector(
@@ -254,16 +266,26 @@ class _FlowBase:
     _data: dict[str, Any]
     _suggestions: dict[str, list[tuple[str, int]]]
     _room_queue: list[str]
+    _answered: set[str]  # fields the user has seen and sent
+    _bad_room: str = ""  # room sensor that cannot be used
 
     def _init_suggestions(self) -> None:
         infos = _entity_infos(self.hass)
-        self._suggestions = suggest(infos)
+        # The flow target of another circuit cannot be chosen again.
+        used = {
+            (e.options or e.data).get(CONF_FLOW_TARGET)
+            for e in self.hass.config_entries.async_entries(DOMAIN)
+        }
+        self._suggestions = {
+            key: [c for c in cands if key != CONF_FLOW_TARGET or c[0] not in used]
+            for key, cands in suggest(infos).items()
+        }
         self._suggested_rooms = suggest_rooms(infos)
 
     def _value(self, key: str) -> Any:
         """Current value, else a clear suggestion."""
-        if key in self._data:
-            return self._data[key]
+        if key in self._data or key in self._answered:
+            return self._data.get(key)  # emptied on purpose: stays empty
         cands = self._suggestions.get(key, [])
         return cands[0][0] if cands and is_clear(cands) else None
 
@@ -272,7 +294,12 @@ class _FlowBase:
         lines = []
         for key in keys:
             cands = self._suggestions.get(key, [])
-            if key not in self._data and cands and not is_clear(cands):
+            if (
+                key not in self._data
+                and key not in self._answered
+                and cands
+                and not is_clear(cands)
+            ):
                 lines.append(f"- {key}: " + ", ".join(c[0] for c in cands))
         # Language-neutral marker; empty when there is nothing to show (an
         # empty line followed by "-" would be rendered as a heading).
@@ -301,6 +328,10 @@ class _FlowBase:
             self._data.get(CONF_PRICE_FIXED),
         )
 
+    def _check_data_from(self) -> dict[str, str]:
+        """A start in the future would hide all data."""
+        return {CONF_DATA_FROM: "in_future"} if in_future(self._data.get(CONF_DATA_FROM)) else {}
+
     def _check_rooms(self, selected: list[str]) -> dict[str, str]:
         """At least one room, all of them with long-term statistics."""
         if not selected:
@@ -308,11 +339,13 @@ class _FlowBase:
         for entity_id in selected:
             state = self.hass.states.get(entity_id)
             if state is None or lacks_statistics(state):
+                self._bad_room = entity_id
                 return {CONF_ROOMS: "room_no_statistics"}
         return {}
 
     def _clean(self, user_input: dict[str, Any], keys: list[str]) -> None:
         """Store input; drop optional fields that were cleared."""
+        self._answered.update(keys)
         for key in keys:
             if key in user_input and user_input[key] not in (None, "", []):
                 self._data[key] = user_input[key]
@@ -368,7 +401,7 @@ class _FlowBase:
             schema[_opt(f"{key}_entity", entities.get(key))] = PARAM_ENTITY
         for key in fixed:
             schema[vol.Required(key, default=params.get(key, defaults[key]))] = _number(
-                -30, 40, 0.5, UnitOfTemperature.CELSIUS
+                *FIXED_RANGE, 0.5, UnitOfTemperature.CELSIUS
             )
         return vol.Schema(schema)
 
@@ -395,16 +428,20 @@ class _FlowBase:
                     CONF_PRICE_SOURCE, default=self._data.get(CONF_PRICE_SOURCE, "energy")
                 ): _select(PRICE_SOURCES, "price_source"),
                 _opt(CONF_PRICE_ENTITY, self._data.get(CONF_PRICE_ENTITY)): PRICE_ENTITY,
-                _opt(CONF_PRICE_FIXED, self._data.get(CONF_PRICE_FIXED)): _number(0, 50, "any"),
-                _opt(CONF_FIXED_COSTS, self._data.get(CONF_FIXED_COSTS)): _number(0, 1000, 0.01),
+                _opt(CONF_PRICE_FIXED, self._data.get(CONF_PRICE_FIXED)): _number(
+                    0, MAX_PRICE, "any"
+                ),
+                _opt(CONF_FIXED_COSTS, self._data.get(CONF_FIXED_COSTS)): _number(
+                    0, MAX_FIXED_COSTS, 0.01
+                ),
                 vol.Required(
                     CONF_PV_SHARE, default=self._data.get(CONF_PV_SHARE, True)
                 ): selector.BooleanSelector(),
             }
         )
 
-    def _schema_rooms(self) -> vol.Schema:
-        current = list(self._data.get(CONF_ROOMS, {})) or self._suggested_rooms
+    def _schema_rooms(self, selected: list[str] | None = None) -> vol.Schema:
+        current = selected or list(self._data.get(CONF_ROOMS, {})) or self._suggested_rooms
         return vol.Schema({_req(CONF_ROOMS, current): ROOM_SENSORS})
 
     def _schema_room(self, entity_id: str) -> vol.Schema:
@@ -466,6 +503,7 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
         self._suggestions = {}
         self._suggested_rooms: list[str] = []
         self._room_queue = []
+        self._answered = set()
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 1: name and outdoor temperature."""
@@ -475,12 +513,19 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
             self._data[CONF_NAME] = user_input[CONF_NAME]
             self._clean(user_input, [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_DATA_FROM])
             errors = self._check_statistics([CONF_OUTDOOR, CONF_OUTDOOR_DAMPED])
+            errors.update(self._check_data_from())
             if not errors:
                 return await self.async_step_circuit()
         else:
             errors = {}
         schema = (
-            vol.Schema({vol.Required(CONF_NAME, default="Heat Curve Advisor"): str})
+            vol.Schema(
+                {
+                    vol.Required(
+                        CONF_NAME, default=self._data.get(CONF_NAME, "Heat Curve Advisor")
+                    ): str
+                }
+            )
             .extend(self._schema_general().schema)
             .extend(
                 {_opt(CONF_DATA_FROM, self._data.get(CONF_DATA_FROM)): selector.DateTimeSelector()}
@@ -504,9 +549,14 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
                 CIRCUIT_KEYS,
             )
             errors = self._check_statistics([CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN])
+            if circuit_taken(self.hass, None, self._data.get(CONF_FLOW_TARGET, "")):
+                errors[CONF_FLOW_TARGET] = "already_used"
             if not errors:
-                # one entry per heating circuit
-                await self.async_set_unique_id(self._data[CONF_FLOW_TARGET])
+                # One entry per heating circuit. A setup left open in another
+                # window must not block this one.
+                await self.async_set_unique_id(
+                    self._data[CONF_FLOW_TARGET], raise_on_progress=False
+                )
                 self._abort_if_unique_id_configured()
                 if self._data[CONF_CURVE_MODEL] == "none":
                     return await self.async_step_energy()
@@ -560,7 +610,10 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
                 self._start_rooms(user_input[CONF_ROOMS])
                 return await self.async_step_room()
         return self.async_show_form(
-            step_id="rooms", data_schema=self._schema_rooms(), errors=errors
+            step_id="rooms",
+            data_schema=self._schema_rooms(user_input[CONF_ROOMS] if user_input else None),
+            errors=errors,
+            description_placeholders={"sensor": self._bad_room},
         )
 
     async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -626,6 +679,8 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self._restore_result: tuple[str, str] = ("-", "-")
         self._restore_plan: list[Any] = []
         self._removing = False
+        self._stop_failed = False
+        self._answered = set()
         self._virtual_errors: dict[str, str] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -718,7 +773,10 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 self._start_rooms(user_input[CONF_ROOMS])
                 return await self.async_step_room()
         return self.async_show_form(
-            step_id="rooms", data_schema=self._schema_rooms(), errors=errors
+            step_id="rooms",
+            data_schema=self._schema_rooms(user_input[CONF_ROOMS] if user_input else None),
+            errors=errors,
+            description_placeholders={"sensor": self._bad_room},
         )
 
     async def async_step_room(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -744,7 +802,8 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             self._clean(user_input, [CONF_DATA_FROM])
             if self._data[CONF_NIGHT_START] == self._data[CONF_NIGHT_END]:
                 errors[CONF_NIGHT_END] = "same_night"
-            else:
+            errors.update(self._check_data_from())
+            if not errors:
                 return await self.async_step_init()
         schema = vol.Schema(
             {
@@ -774,6 +833,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
     ) -> ConfigFlowResult:
         """Virtual room sensor; writing needs explicit risk acceptance."""
         errors, self._virtual_errors = self._virtual_errors, {}
+        shown = self._data if user_input is None else user_input
         if user_input is not None:
             errors = {}
             write = user_input.get(CONF_VIRTUAL_WRITE, False)
@@ -783,6 +843,7 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 errors[CONF_VIRTUAL_TARGET] = "target_required"
             elif problem := virtual_error(
                 self.hass,
+                self.config_entry,
                 user_input.get(CONF_VIRTUAL_ROOMS, []),
                 list(self._data.get(CONF_ROOMS, {})),
                 write,
@@ -804,16 +865,16 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         )
         schema = vol.Schema(
             {
-                _opt(CONF_VIRTUAL_ROOMS, self._data.get(CONF_VIRTUAL_ROOMS)): analysed_rooms,
+                _opt(CONF_VIRTUAL_ROOMS, shown.get(CONF_VIRTUAL_ROOMS)): analysed_rooms,
                 vol.Required(
-                    CONF_VIRTUAL_WRITE, default=self._data.get(CONF_VIRTUAL_WRITE, False)
+                    CONF_VIRTUAL_WRITE, default=shown.get(CONF_VIRTUAL_WRITE, False)
                 ): selector.BooleanSelector(),
-                _opt(CONF_VIRTUAL_TARGET, self._data.get(CONF_VIRTUAL_TARGET)): WRITE_TARGET,
-                _opt(CONF_VIRTUAL_STOP_VALUE, self._data.get(CONF_VIRTUAL_STOP_VALUE)): _number(
-                    -50, 50, 0.5
+                _opt(CONF_VIRTUAL_TARGET, shown.get(CONF_VIRTUAL_TARGET)): WRITE_TARGET,
+                _opt(CONF_VIRTUAL_STOP_VALUE, shown.get(CONF_VIRTUAL_STOP_VALUE)): _number(
+                    *STOP_RANGE, "any"
                 ),
                 vol.Required(
-                    CONF_VIRTUAL_ACCEPT, default=self._data.get(CONF_VIRTUAL_ACCEPT, False)
+                    CONF_VIRTUAL_ACCEPT, default=shown.get(CONF_VIRTUAL_ACCEPT, False)
                 ): selector.BooleanSelector(),
             }
         )
@@ -933,8 +994,12 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
             self._removing = True
             coordinator = self._coordinator()
             # Automatic mode off first (writes the stop value if configured).
-            if coordinator is not None and coordinator.virtual is not None:
-                await coordinator.virtual.async_set_write(False)
+            if (
+                coordinator is not None
+                and coordinator.virtual is not None
+                and not await coordinator.virtual.async_set_write(False)
+            ):
+                self._stop_failed = True
             self._data[CONF_VIRTUAL_WRITE] = False
             if user_input["choice"] == "restore" and coordinator and coordinator.baseline:
                 return await self.async_step_restore()
@@ -956,12 +1021,18 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         """Last step: explain how to delete; saving keeps automatic mode off."""
         if user_input is not None:
             return self.async_create_entry(data=self._data)
-        return self.async_show_form(step_id="remove_done", data_schema=vol.Schema({}))
+        note = STOP_FAILED["de" if self.hass.config.language == "de" else "en"]
+        return self.async_show_form(
+            step_id="remove_done",
+            data_schema=vol.Schema({}),
+            description_placeholders={"stop": note if self._stop_failed else ""},
+        )
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Save everything."""
         problem = virtual_error(
             self.hass,
+            self.config_entry,
             self._data.get(CONF_VIRTUAL_ROOMS, []),
             list(self._data.get(CONF_ROOMS, {})),
             bool(self._data.get(CONF_VIRTUAL_WRITE)),

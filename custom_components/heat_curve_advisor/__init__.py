@@ -84,13 +84,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) ->
     coordinator.virtual = None
     # Also without rooms: a stop value from before may still be owed.
     stored = await virtual_store(hass, entry.entry_id).async_load()
-    owed = (stored or {}).get("active") or (stored or {}).get("owed")
+    active = (stored or {}).get("active")
+    owed = (stored or {}).get("owed") or (
+        # A value kept without a stop value matters only once there is one.
+        active and ("kept" not in active or conf.get(CONF_VIRTUAL_STOP_VALUE) is not None)
+    )
     if not conf.get(CONF_VIRTUAL_ROOMS) and not owed:
         # No virtual sensor (any more): a later opt-in starts afresh.
         for kind in ("stale", "write_failed", "release_failed"):
             ir.async_delete_issue(hass, DOMAIN, f"virtual_{kind}_{entry.entry_id}")
-        if stored:
-            await virtual_store(hass, entry.entry_id).async_remove()
+        if stored and stored.get("enabled") is not None:
+            await virtual_store(hass, entry.entry_id).async_save({**stored, "enabled": None})
     else:
         write = bool(
             conf.get(CONF_VIRTUAL_ROOMS)
@@ -142,6 +146,20 @@ async def async_unload_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) -
             # Awaited, so a removal right after this knows what was written.
             info = await manager.async_shutdown()
             hass.data.setdefault(SHUTDOWN_KEY, {})[entry.entry_id] = info
+            if entry.disabled_by and info["active"] and info["stop_written"] is None:
+                # Repair issues of a disabled entry are hidden and nobody tries
+                # again: tell it in a notification.
+                de = hass.config.language == "de"
+                persistent_notification.async_create(
+                    hass,
+                    _controller_text(info, de),
+                    title="Heizkurven-Assistent deaktiviert"
+                    if de
+                    else "Heat Curve Advisor disabled",
+                    notification_id=f"{DOMAIN}_disabled_{entry.entry_id}",
+                )
+        # A running analysis must not write its files after a deletion.
+        await entry.runtime_data.async_wait_idle()
         # Not on a mere reload: Home Assistant would send users away from the page.
         if entry.disabled_by:
             async_remove_panel_if_unused(hass, entry)
@@ -162,7 +180,10 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     if not shutdown:
         # Not loaded before the deletion: a value of ours may still be active.
         stored = await virtual_store(hass, entry.entry_id).async_load() or {}
-        if active := stored.get("active") or next(iter(stored.get("owed", [])), None):
+        active = stored.get("active")
+        if active and "kept" in active:
+            active = None
+        if active := active or next(iter(stored.get("owed", [])), None):
             state = hass.states.get(active["target"])
             shutdown = {**active, "active": True, "last_written": state.state if state else None}
     await virtual_store(hass, entry.entry_id).async_remove()
@@ -170,6 +191,7 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     for domain, issue_id in list(registry.issues):
         if domain == DOMAIN and entry.entry_id in issue_id:
             ir.async_delete_issue(hass, DOMAIN, issue_id)
+    persistent_notification.async_dismiss(hass, f"{DOMAIN}_disabled_{entry.entry_id}")
     store: Store = Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}")
     data = await store.async_load() or {}
     baseline = data.get("baseline")
@@ -207,21 +229,8 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     await Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.costs").async_remove()
 
 
-def _removal_message(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    baseline: dict[str, Any] | None,
-    name: str | None,
-    shutdown: dict[str, Any],
-) -> tuple[str, str]:
-    """Text of the removal notification (German or English)."""
-    de = hass.config.language == "de"
-    names = PARAM_NAMES["de" if de else "en"]
-    curve = [
-        f"- {names.get(k, k)}: {v}"
-        for k, v in sorted((baseline or {}).get("curve_params", {}).items())
-    ]
-    count = len((baseline or {}).get("entities", {}))
+def _controller_text(shutdown: dict[str, Any], de: bool) -> str:
+    """What happened to the value written by automatic mode."""
     target = shutdown.get("target")
     if not shutdown.get("active"):
         changed = (
@@ -260,6 +269,25 @@ def _removal_message(
             f"({shutdown.get('last_written')}) – please check your controller. "
             "Nothing else was changed."
         )
+    return changed
+
+
+def _removal_message(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    baseline: dict[str, Any] | None,
+    name: str | None,
+    shutdown: dict[str, Any],
+) -> tuple[str, str]:
+    """Text of the removal notification (German or English)."""
+    de = hass.config.language == "de"
+    names = PARAM_NAMES["de" if de else "en"]
+    curve = [
+        f"- {names.get(k, k)}: {v}"
+        for k, v in sorted((baseline or {}).get("curve_params", {}).items())
+    ]
+    count = len((baseline or {}).get("entities", {}))
+    changed = _controller_text(shutdown, de)
     if de:
         head = f"Der Heizkurven-Assistent „{entry.title}“ wurde entfernt. {changed}"
         intro = "Deine Heizkurve vor der Installation:"

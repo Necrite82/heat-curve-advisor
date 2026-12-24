@@ -15,6 +15,7 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, State, callback
+from homeassistant.util import dt as dt_util
 import voluptuous as vol
 
 from .analysis.baseline import same_value
@@ -70,7 +71,11 @@ from .const import (
     CURVE_MODELS,
     DOMAIN,
     EMITTERS,
+    FIXED_RANGE,
+    MAX_FIXED_COSTS,
+    MAX_PRICE,
     PRICE_SOURCES,
+    STOP_RANGE,
 )
 from .costs import energy_dashboard
 
@@ -176,10 +181,10 @@ def _curve_info() -> dict[str, Any]:
 
 
 @callback
-def circuit_taken(hass: HomeAssistant, entry: ConfigEntry, flow_target: str) -> bool:
+def circuit_taken(hass: HomeAssistant, entry: ConfigEntry | None, flow_target: str) -> bool:
     """Another entry already analyses the circuit with this flow target."""
     return any(
-        other.entry_id != entry.entry_id
+        (entry is None or other.entry_id != entry.entry_id)
         and flow_target in (other.unique_id, (other.options or other.data).get(CONF_FLOW_TARGET))
         for other in hass.config_entries.async_entries(DOMAIN)
     )
@@ -188,6 +193,7 @@ def circuit_taken(hass: HomeAssistant, entry: ConfigEntry, flow_target: str) -> 
 @callback
 def virtual_error(
     hass: HomeAssistant,
+    entry: ConfigEntry | None,
     vrooms: list[str],
     rooms: list[str],
     write: bool,
@@ -199,12 +205,28 @@ def virtual_error(
         return CONF_VIRTUAL_ROOMS, "not_in_rooms"
     if write and len(vrooms) < 2:
         return CONF_VIRTUAL_ROOMS, "two_rooms"
+    if write and target:
+        for other in hass.config_entries.async_entries(DOMAIN):
+            conf = other.options or other.data
+            if (
+                (entry is None or other.entry_id != entry.entry_id)
+                and conf.get(CONF_VIRTUAL_WRITE)
+                and conf.get(CONF_VIRTUAL_TARGET) == target
+            ):
+                # Two circuits would overwrite each other every 5 minutes.
+                return CONF_VIRTUAL_TARGET, "target_used"
     state = hass.states.get(target) if target else None
     if stop_value is not None and state is not None:
         low, high = state.attributes.get("min"), state.attributes.get("max")
         if (low is not None and stop_value < low) or (high is not None and stop_value > high):
             return CONF_VIRTUAL_STOP_VALUE, "stop_out_of_range"
     return None
+
+
+def in_future(start: Any) -> bool:
+    """A start of the data in the future would hide everything."""
+    when = dt_util.parse_datetime(str(start or ""))
+    return when is not None and dt_util.as_utc(when) > dt_util.utcnow()
 
 
 def lacks_statistics(state: State) -> bool:
@@ -225,11 +247,17 @@ def price_errors(
     state = hass.states.get(entity_id)
     if state is None:
         return {CONF_PRICE_ENTITY: "unknown_entity"}
-    unit = state.attributes.get("unit_of_measurement")
-    return {} if price_unit(unit) else {CONF_PRICE_ENTITY: "price_unit"}
+    found = price_unit(state.attributes.get("unit_of_measurement"))
+    # "812 EUR" from a running total is an amount of money, not a price.
+    total = state.attributes.get("state_class") in ("total", "total_increasing")
+    if found is None or (found[1] is None and total):
+        return {CONF_PRICE_ENTITY: "price_unit"}
+    return {}
 
 
-def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+def validate(
+    hass: HomeAssistant, conf: dict[str, Any], entry: ConfigEntry | None = None
+) -> tuple[dict[str, Any], dict[str, str]]:
     """Check a complete configuration. Returns (cleaned config, errors by field)."""
     errors: dict[str, str] = {}
     out: dict[str, Any] = {}
@@ -248,6 +276,9 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     def number(
         key: str, value: Any, low: float, high: float, default: float | None = None
     ) -> float | None:
+        if value == "" and default is not None:
+            errors[key] = "required"  # emptied by the user: no silent default
+            return default
         if value in (None, ""):
             return default
         try:
@@ -292,13 +323,13 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
             spec = cls().spec(key)
             low, high = spec.minimum, spec.maximum
         else:
-            low, high = -40, 40
+            low, high = FIXED_RANGE
         v = number(f"curve.{key}", params_in.get(key), low, high, default)
         if v is not None:
             params[key] = v
     impossible = curve_error(model, params)
     if impossible:
-        errors.setdefault(f"curve.{impossible}", "out_of_range")
+        errors.setdefault(f"curve.{impossible}", "curve_impossible")
     for key in adjustable:
         v = entity(f"curve.{key}_entity", ents_in.get(key), ("number", "input_number", "sensor"))
         if v:
@@ -351,7 +382,7 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     price_entity = entity(
         CONF_PRICE_ENTITY, conf.get(CONF_PRICE_ENTITY), ("sensor", "input_number", "number")
     )
-    price_fixed = number(CONF_PRICE_FIXED, conf.get(CONF_PRICE_FIXED), 0, 50)
+    price_fixed = number(CONF_PRICE_FIXED, conf.get(CONF_PRICE_FIXED), 0, MAX_PRICE)
     for key, source_name, value in (
         (CONF_PRICE_ENTITY, "entity", price_entity),
         (CONF_PRICE_FIXED, "fixed", price_fixed),
@@ -362,7 +393,7 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
             out[key] = value
     for key, error in price_errors(hass, price_source, price_entity, price_fixed).items():
         errors.setdefault(key, error)
-    fixed_costs = number(CONF_FIXED_COSTS, conf.get(CONF_FIXED_COSTS), 0, 1000)
+    fixed_costs = number(CONF_FIXED_COSTS, conf.get(CONF_FIXED_COSTS), 0, MAX_FIXED_COSTS)
     if fixed_costs is not None:
         out[CONF_FIXED_COSTS] = fixed_costs
     out[CONF_PV_SHARE] = bool(conf.get(CONF_PV_SHARE, True))
@@ -389,9 +420,13 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
 
     if conf.get(CONF_DATA_FROM):
         out[CONF_DATA_FROM] = str(conf[CONF_DATA_FROM])
+        if in_future(conf[CONF_DATA_FROM]):
+            errors[CONF_DATA_FROM] = "in_future"
     out[CONF_LOOKBACK_DAYS] = number(CONF_LOOKBACK_DAYS, conf.get(CONF_LOOKBACK_DAYS), 14, 365, 60)
     out[CONF_NIGHT_START] = number(CONF_NIGHT_START, conf.get(CONF_NIGHT_START), 0, 23, 23)
     out[CONF_NIGHT_END] = number(CONF_NIGHT_END, conf.get(CONF_NIGHT_END), 0, 23, 6)
+    for key in (CONF_LOOKBACK_DAYS, CONF_NIGHT_START, CONF_NIGHT_END):
+        out[key] = int(out[key])  # full days and hours
     if out[CONF_NIGHT_START] == out[CONF_NIGHT_END]:
         errors.setdefault(CONF_NIGHT_END, "same_night")
     out[CONF_MAX_VALID_ROOM] = number(
@@ -414,10 +449,10 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     out[CONF_VIRTUAL_ACCEPT] = accept
     if target:
         out[CONF_VIRTUAL_TARGET] = target
-    stop = number(CONF_VIRTUAL_STOP_VALUE, conf.get(CONF_VIRTUAL_STOP_VALUE), -50, 50)
+    stop = number(CONF_VIRTUAL_STOP_VALUE, conf.get(CONF_VIRTUAL_STOP_VALUE), *STOP_RANGE)
     if stop is not None:
         out[CONF_VIRTUAL_STOP_VALUE] = stop
-    problem = virtual_error(hass, vrooms, list(rooms), write, target, stop)
+    problem = virtual_error(hass, entry, vrooms, list(rooms), write, target, stop)
     if problem:
         errors.setdefault(*problem)
     return out, errors
@@ -496,6 +531,8 @@ async def ws_config(
         vol.Required("type"): f"{DOMAIN}/update",
         vol.Required("entry_id"): str,
         vol.Required("config"): dict,
+        # the settings the form was filled with
+        vol.Optional("base"): dict,
     }
 )
 @websocket_api.require_admin
@@ -508,7 +545,11 @@ def ws_update(
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
-    conf, errors = validate(hass, msg["config"])
+    if "base" in msg and msg["base"] != dict(entry.options or entry.data):
+        # An old form must not undo what was changed elsewhere since.
+        connection.send_result(msg["id"], {"saved": False, "changed": True, "errors": {}})
+        return
+    conf, errors = validate(hass, msg["config"], entry)
     if conf.get(CONF_FLOW_TARGET) and circuit_taken(hass, entry, conf[CONF_FLOW_TARGET]):
         errors.setdefault(CONF_FLOW_TARGET, "already_used")
     if errors:
@@ -567,7 +608,7 @@ async def ws_restore_apply(
     shown = {
         a.get("entity_id"): (str(a.get("current")), str(a.get("baseline"))) for a in msg["actions"]
     }
-    actions, _ = coordinator.plan_restore()
+    actions, not_possible = coordinator.plan_restore()
     # Only what the user saw: the target value must be the one shown (the
     # saved original settings may have been renewed since the preview), and an
     # entity whose current value changed since is skipped by async_restore.
@@ -582,7 +623,10 @@ async def ws_restore_apply(
             continue
         previewed.append(type(a)(a.entity_id, a.domain, a.service, a.data, current, a.baseline))
     done, skipped, failed = await coordinator.async_restore(previewed)
-    skipped = {**target_changed, **skipped}
+    # Everything the user saw is accounted for, e.g. what went offline since.
+    planned = {a.entity_id for a in actions}
+    gone = {k: not_possible.get(k, "already_set") for k in shown if k not in planned}
+    skipped = {**gone, **target_changed, **skipped}
     connection.send_result(
         msg["id"],
         {

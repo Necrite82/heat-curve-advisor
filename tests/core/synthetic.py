@@ -1,6 +1,6 @@
 """Synthetic reference installation (no real data).
 
-Parameters resemble a typical bungalow with radiators:
+Parameters resemble a typical house with radiators:
 heat loss 0.25 kW/K, heating limit 18 °C, flow target 48.5 - 0.9 * T,
 one room cooling 0.2 K per K outdoor at night, one stable room and one room
 with a wood stove.

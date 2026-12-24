@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from .recommendation import MIN_SPAN_FOR_SLOPE
+
 if TYPE_CHECKING:
     from .engine import AnalysisResult
 
@@ -34,8 +36,12 @@ def build_advice(result: AnalysisResult, t_design: float = -10.0) -> list[Advice
     """Findings from a finished analysis (empty when data is not good enough)."""
     out: list[Advice] = []
     curve = result.curve
+    rec = result.recommendation
+    # Right after a change curve and rooms still show the time before it.
+    current = rec.status != "observing"
     if (
-        curve is not None
+        current
+        and curve is not None
         and curve.quality != "poor"
         and curve.t_max_flow is not None
         and curve.t_max_flow > t_design
@@ -46,14 +52,16 @@ def build_advice(result: AnalysisResult, t_design: float = -10.0) -> list[Advice
                 placeholders={"t": _num(curve.t_max_flow), "t_design": _num(t_design, 0)},
             )
         )
-    rec = result.recommendation
-    if rec.status not in ("insufficient_data",):
+    if current and rec.status != "insufficient_data":
         for room in result.rooms:
             cfg = room.config
             # Frost judgements need a measured slope, not just a mean value.
             if cfg.extra_heat or cfg.weight <= 0 or room.quality not in ("good", "fair"):
                 continue
-            t = room.cold_point(t_design)
+            if room.quality == "good" and room.x_max - room.x_min >= MIN_SPAN_FOR_SLOPE:
+                t = room.cold_point(t_design)
+            else:  # the slope is not certain enough to look any further
+                t = (room.x_min + room.x_max) / 2
             err = room.error(t)
             if err <= ROOM_COLD_LIMIT:
                 out.append(

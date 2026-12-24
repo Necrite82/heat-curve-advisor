@@ -140,13 +140,20 @@ PROFILE_RULES: dict[str, tuple[str, list[Rule]]] = {
 # Words that rule a field out although a rule fits ("heat pump energy
 # consumption heating" is electricity, a water meter is no fuel meter).
 NOT_FIELD = {
-    "heat_heating": re.compile(r"consum|strom|elec|verbrauch"),
+    # limits of the flow temperature are no target
+    "flow_target": re.compile(r"(?<![a-z])(min|max)|minim|maxim|(min|max)(imum)?(?![a-z])"),
+    "heat_heating": re.compile(r"consum|strom|elec|verbrauch|dhw|warmwasser|hot_?\s?water"),
+    "elec_heating": re.compile(r"dhw|warmwasser|hot_?\s?water"),
     "heat_dhw": re.compile(r"consum|strom|elec|verbrauch"),
     "fuel": re.compile(r"water|wasser|toilet|dhw"),
+    "compressor": re.compile(
+        r"fridge|refriger|freez|kühl|kuhl|gefrier|fault|alarm|error|fehler|störung|stoerung"
+    ),
 }
 
 NOT_A_ROOM = re.compile(
     r"outdoor|outside|aussen|außen|flow|vorlauf|return|rucklauf|rücklauf|boiler|"
+    r"supply|discharge|leaving_water|hot_?\s?water|hot_?\s?gas|heat_?\s?pump|brine|heißgas|"
     r"dhw|warmwasser|heatpump|waermepumpe|wärmepumpe|thermostat_|cpu|battery|"
     r"akku|fridge|kuhl|kühl|freezer|weather|wetter|forecast|dewpoint|taupunkt|"
     # appliances and heat sources
@@ -161,6 +168,7 @@ NOT_A_ROOM = re.compile(
 CALIBRATED = re.compile(r"kalibriert|calibrated|offset", re.IGNORECASE)
 # A room this cold during the heating season is most likely not heated.
 UNHEATED_BELOW = 16.0
+HOTTER_THAN_ROOM = 30.0
 
 
 def _eligible(kind: str, e: EntityInfo) -> bool:
@@ -195,7 +203,9 @@ def suggest(entities: list[EntityInfo]) -> dict[str, list[tuple[str, int]]]:
                 continue
             best = 0
             for rule in rules:
-                if re.search(rule.pattern, text):
+                # ID and name on their own: together, "heat_meter" + "Heating"
+                # would look like a match.
+                if any(re.search(rule.pattern, t) for t in (e.entity_id.lower(), e.name.lower())):
                     best = max(best, rule.score)
             if best and e.state_class:
                 best += 5  # long-term statistics available
@@ -233,7 +243,7 @@ def suggest_rooms(entities: list[EntityInfo]) -> list[str]:
         if _eligible("temp", e)
         and e.entity_category is None
         and not NOT_A_ROOM.search(f"{e.entity_id} {e.name}")
-        and not (e.value is not None and e.value < UNHEATED_BELOW)
+        and not (e.value is not None and not UNHEATED_BELOW <= e.value <= HOTTER_THAN_ROOM)
     ]
     areas = {e.area for e in candidates if e.area}
     per_room: dict[str, EntityInfo] = {}

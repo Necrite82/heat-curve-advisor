@@ -10,6 +10,9 @@ from .regression import LinearFit, robust_linear_fit
 # A flat curve (underfloor heating) with an undamped outdoor sensor scatters as
 # much as it rises: a small scatter (K) is then as good as a high r².
 MAX_SCATTER = 1.5
+# A line flatter than this (K per K) is a constant flow: where it would reach
+# the maximum is only noise.
+MIN_SLOPE = -0.05
 
 
 @dataclass(frozen=True)
@@ -53,5 +56,5 @@ def analyse_curve(hours: list[HourRecord], max_flow: float | None = None) -> Mea
         quality = "fair"
     else:
         quality = "poor"
-    t_max = fit.solve_x(max_flow) if max_flow is not None else None
+    t_max = fit.solve_x(max_flow) if max_flow is not None and fit.slope < MIN_SLOPE else None
     return MeasuredCurve(fit=fit, quality=quality, t_max_flow=t_max)

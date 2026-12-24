@@ -67,7 +67,7 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 | Heating curve | model, parameters, parameter entities |
 | Energy & costs | meters, status entities, compressor/burner, sun, fuel meter and factor, seasonal efficiency, brine temperature, current power, **price source** (as in the Energy dashboard, own entity, fixed value, none), **fixed costs per month**, **PV/battery free** |
 | Rooms | sensors, target, weight, extra heat |
-| Analysis | analysed days, night hours, ignore room values above, advice under Repairs on/off |
+| Analysis | analysed days, night hours, ignore room values above (values up to 3 K above the target of a room always count), advice under Repairs on/off |
 | Virtual room sensor | rooms, writing to the controller (opt-in with risk acceptance), target entity, stop value |
 | Original settings | view, renew (with confirmation), restore and undo restore (preview + confirmation) |
 
@@ -93,6 +93,9 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 - An unavailable target entity counts as a failure, not as written.
 - If the controller does not answer within 8 seconds, that counts as a failure.
 - At least two rooms from the room list are required.
+- The stop value is in the unit of the target entity (°C or °F). Without a stop value nothing is written when writing stops; the controller then keeps the last value, and you reset it there yourself. If you enter a stop value later, it is written once as long as the last value is still there.
+- Two entries cannot write to the same target entity.
+- If the target entity has disappeared for more than 7 days, the integration stops trying to write its stop value.
 - If the target entity cannot take a room temperature (its range does not fit), nothing is written and a message appears under Repairs.
 - If you choose another target, the earlier one is released first (stop value). If that fails, there is a separate message; the new target is written anyway.
 - Restoring the original settings always leaves the target entity out.
@@ -111,7 +114,7 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 | Virtual room temperature | Only if configured |
 | Buttons: I changed the heating curve, recalculate now | |
 | Switch: write virtual room temperature | Only if writing was enabled |
-| Long-term statistic `heat_curve_advisor:costs_<entry>` | Cumulative costs, usable in statistics graphs |
+| Long-term statistic `heat_curve_advisor:costs_<entry id in lower case>` | Cumulative costs, usable in statistics graphs |
 
 ## Examples
 
@@ -124,6 +127,7 @@ automation:
       - trigger: state
         entity_id: sensor.heat_curve_advisor_recommendation
         to: "change"
+        not_from: ["unavailable", "unknown"]
     actions:
       - action: notify.notify
         data:
@@ -137,7 +141,7 @@ Daily heating costs in a statistics graph card:
 ```yaml
 type: statistics-graph
 entities:
-  - heat_curve_advisor:costs_<entry_id>
+  - heat_curve_advisor:costs_<entry id in lower case>
 stat_types: [change]
 period: day
 ```
@@ -147,6 +151,8 @@ period: day
 - Price entities may be per energy (kWh, Wh, MWh, MJ, GJ …), volume (m³, litre …) or weight (kg, tonne), in the currency or in cents. Other units (e.g. €/month) are refused; if the unit changes later, there is a message under Repairs.
 - The unit of the price must fit the meter: with a meter in m³, a price per kWh is converted with the calorific value.
 - If the price sensor fails, the last known price is used for up to 24 hours. After that nothing is booked and a message appears; once the price is back, the missing hours (up to 7 days) are added.
+- "As in the Energy dashboard" uses the price set there for the energy of your heating: electricity grid, gas or district heating. For oil, pellets and wood choose your own entity or a fixed price.
+- If the heat pump has its own supply meter in the Energy dashboard, only the tariff of that meter counts and all of its electricity counts as bought.
 - With several tariffs in the Energy dashboard each hour is weighted by the import of the meters.
 
 ## Known limitations
@@ -155,7 +161,7 @@ period: day
 - Home Assistant keeps states for 10 days by default. Curve overrides and hot water/defrost times from **before** the installation are therefore only known that far back; from the installation on, the integration remembers these hours. If in doubt, set "Use data from".
 - Recommendations are only as good as the room sensors: sensors near heat sources, in the sun or next to a wood stove distort the result (mark such rooms as "extra heat").
 - Thermostatic heads can hide a curve that is too high: they throttle and the rooms seem right. Open the heads in the main rooms fully while adjusting the curve.
-- A gas or oil meter also includes hot water. Without a separate heat meter for it, the estimated heat loss is too high.
+- A gas or oil meter also includes hot water. Without a separate heat meter for it, the estimated heat loss is too high. With a heat meter for heating only, the seasonal efficiency is too low, because the meter also counts the fuel for hot water.
 - With nights at similar outdoor temperatures only a parallel shift can be judged; steeper/flatter needs colder nights.
 - Hybrid systems (heat pump + boiler) are not evaluated separately yet.
 - Costs start when a price is set; earlier days are not calculated backwards. Fixed costs are shown separately and are not part of what-if estimates.
@@ -170,7 +176,7 @@ period: day
 | Repair "no statistics" | The sensor has no `state_class`. Choose another sensor or add the state class. |
 | Room shows "not analysed yet" | Fewer than 12 night hours for this room so far (the night is defined in the settings; a recommendation needs 24), or values above the "ignore above" limit. |
 | Hint "curve values and measured flow far apart" | Compare the curve type and values in the settings with your controller. |
-| No costs | Look for a message about the price under Repairs. Otherwise choose a price source in the settings; with "as in the Energy dashboard" a grid price must be set there. |
+| No costs | Look for a message about the price under Repairs. Otherwise choose a price source in the settings; with "as in the Energy dashboard" a price must be set there for the grid (boilers: gas; district heating: heat). |
 | Hint "spread low" although everything is fine | The usual band depends on heat source and emitters – check both settings. Single hints can be ignored under Repairs. |
 | Sidebar page empty after an update | Reload the page or close and reopen the app. |
 | Repair "write failed" (virtual sensor) | The controller entity was not reachable; automatic mode keeps trying, the switch stops it. |
@@ -182,5 +188,5 @@ Diagnostics: *Settings → Devices & services → Heat Curve Advisor → ⋮ →
 
 1. Sidebar page → **Settings → 9 · Remove the integration** (or ⋮ *Configure → Remove the integration …*): choose to restore the settings from before installation (preview + confirmation) or keep the current ones. Automatic mode is switched off first.
 2. *Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete*.
-3. On deletion the original settings are saved as `heat_curve_advisor_backup_<date>.json` in the configuration folder and listed in a notification. Deleting itself writes nothing new to the heating (only if automatic mode is still on, its stop value is written once).
+3. On deletion the original settings are saved as `heat_curve_advisor_backup_<date>_<time>_<entry id>.json` in the configuration folder and listed in a notification. Deleting itself writes nothing new to the heating (only if automatic mode is still on, its stop value is written once).
 4. Optional: remove the repository in the Marketplace. The cost statistic can be deleted under *Developer tools → Statistics*.

@@ -67,7 +67,7 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 | Heizkurve | Modell, Parameter, Parameter-Entitäten |
 | Energie & Kosten | Zähler, Status-Entitäten, Verdichter/Brenner, Sonne, Brennstoff-Zähler und Faktor, Nutzungsgrad, Soletemperatur, aktuelle Leistung, **Preisquelle** (wie im Energie-Dashboard, eigene Entität, fester Wert, keine), **feste Kosten pro Monat**, **PV/Akku kostenlos** |
 | Räume | Fühler, Wunsch, Gewicht, Fremdwärme |
-| Auswertung | ausgewertete Tage, Nachtstunden, Raumwerte ignorieren über, Hinweise unter Reparaturen an/aus |
+| Auswertung | ausgewertete Tage, Nachtstunden, Raumwerte ignorieren über (Werte bis 3 K über dem Wunsch eines Raums zählen immer), Hinweise unter Reparaturen an/aus |
 | Virtueller Raumfühler | Räume, Schreiben in die Regelung (nur mit Risiko-Bestätigung), Ziel-Entität, Wert beim Stoppen |
 | Ausgangswerte | ansehen, neu speichern (mit Bestätigung), wiederherstellen und rückgängig machen (Vorschau + Bestätigung) |
 
@@ -93,6 +93,9 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 - Eine nicht verfügbare Ziel-Entität zählt als Fehler, nicht als geschrieben.
 - Antwortet die Regelung 8 Sekunden lang nicht, zählt das als Fehler.
 - Nötig sind mindestens zwei Räume aus der Raumliste.
+- Der Wert beim Stoppen gilt in der Einheit der Ziel-Entität (°C oder °F). Ohne diesen Wert wird beim Stoppen nichts geschrieben; in der Regelung bleibt dann der letzte Wert stehen, und du stellst ihn dort selbst zurück. Trägst du den Wert später ein, wird er einmal geschrieben, solange der letzte Wert noch dort steht.
+- Zwei Einträge können nicht in dieselbe Ziel-Entität schreiben.
+- Ist die Ziel-Entität länger als 7 Tage verschwunden, versucht die Integration nicht mehr, den Wert beim Stoppen zu schreiben.
 - Kann die Ziel-Entität keine Raumtemperatur aufnehmen (Bereich passt nicht), wird nichts geschrieben und eine Meldung erscheint unter Reparaturen.
 - Wählst du ein anderes Ziel, wird das frühere erst freigegeben (Wert beim Stoppen). Klappt das nicht, gibt es dafür eine eigene Meldung; das neue Ziel wird trotzdem beschrieben.
 - Beim Zurücksetzen auf die Ausgangswerte bleibt die Ziel-Entität immer außen vor.
@@ -111,7 +114,7 @@ Alles lässt sich auf der Seite **Heizkurven-Assistent → Einstellungen** (Admi
 | Virtuelle Raumtemperatur | nur wenn eingerichtet |
 | Buttons: Ich habe die Heizkurve geändert, jetzt neu berechnen | |
 | Schalter: virtuelle Raumtemperatur schreiben | nur wenn Schreiben eingeschaltet ist |
-| Langzeitstatistik `heat_curve_advisor:costs_<eintrag>` | Kumulierte Kosten, nutzbar in Statistik-Diagrammen |
+| Langzeitstatistik `heat_curve_advisor:costs_<Eintrags-ID in Kleinbuchstaben>` | Kumulierte Kosten, nutzbar in Statistik-Diagrammen |
 
 ## Beispiele
 
@@ -124,6 +127,7 @@ automation:
       - trigger: state
         entity_id: sensor.heat_curve_advisor_empfehlung
         to: "change"
+        not_from: ["unavailable", "unknown"]
     actions:
       - action: notify.notify
         data:
@@ -137,7 +141,7 @@ Heizkosten pro Tag in einer Statistik-Diagramm-Karte:
 ```yaml
 type: statistics-graph
 entities:
-  - heat_curve_advisor:costs_<eintrag_id>
+  - heat_curve_advisor:costs_<Eintrags-ID in Kleinbuchstaben>
 stat_types: [change]
 period: day
 ```
@@ -147,6 +151,8 @@ period: day
 - Preis-Entitäten dürfen je Energie (kWh, Wh, MWh, MJ, GJ …), Volumen (m³, Liter …) oder Gewicht (kg, Tonne) angegeben sein, in der Währung oder in Cent. Andere Einheiten (z. B. €/Monat) werden abgelehnt; ändert sich die Einheit später, steht eine Meldung unter Reparaturen.
 - Die Einheit des Preises muss zum Zähler passen: Bei einem Zähler in m³ wird ein Preis je kWh mit dem Heizwert umgerechnet.
 - Fällt der Preissensor aus, gilt bis zu 24 Stunden der letzte bekannte Preis. Danach wird nichts gebucht und eine Meldung erscheint; ist der Preis zurück, werden die fehlenden Stunden (bis zu 7 Tage) nachgetragen.
+- „Wie im Energie-Dashboard“ übernimmt den Preis, der dort zur Energie deiner Heizung hinterlegt ist: Stromnetz, Gas oder Fernwärme. Für Öl, Pellets und Holz eine eigene Entität oder einen festen Preis wählen.
+- Hat die Wärmepumpe im Energie-Dashboard einen eigenen Netzzähler, gilt nur dessen Tarif, und ihr Strom zählt ganz als gekauft.
 - Bei mehreren Tarifen im Energie-Dashboard wird jede Stunde nach dem Bezug der Zähler gewichtet.
 
 ## Bekannte Grenzen
@@ -155,7 +161,7 @@ period: day
 - Home Assistant hebt Zustände standardmäßig nur 10 Tage auf. Vorübergehend verstellte Kurven und Warmwasser-/Abtauzeiten von **vor** der Installation sind deshalb nur so weit zurück erkennbar; ab der Installation merkt sich die Integration diese Stunden. Im Zweifel „Daten verwenden ab“ setzen.
 - Empfehlungen sind nur so gut wie die Raumfühler: Fühler an Wärmequellen, in der Sonne oder neben dem Kaminofen verfälschen das Ergebnis (solche Räume als „Fremdwärme“ markieren).
 - Thermostatköpfe können eine zu hohe Kurve verdecken: Sie drosseln, und die Räume wirken passend. Zum Einstellen der Kurve die Köpfe in den wichtigsten Räumen ganz öffnen.
-- Ein Gas- oder Ölzähler enthält auch das Warmwasser. Ohne eigenen Wärmezähler dafür ist der geschätzte Wärmeverlust zu hoch.
+- Ein Gas- oder Ölzähler enthält auch das Warmwasser. Ohne eigenen Wärmezähler dafür ist der geschätzte Wärmeverlust zu hoch. Mit einem Wärmezähler nur fürs Heizen ist der Nutzungsgrad zu niedrig, weil der Zähler auch den Brennstoff fürs Warmwasser zählt.
 - Bei Nächten mit ähnlicher Außentemperatur ist nur eine Parallelverschiebung bewertbar; steiler/flacher braucht kältere Nächte.
 - Hybrid-Anlagen (Wärmepumpe + Kessel) werden noch nicht getrennt ausgewertet.
 - Kosten beginnen, sobald ein Preis gewählt ist; frühere Tage werden nicht rückwirkend gerechnet. Feste Kosten stehen getrennt und gehen nicht in „Was wäre wenn“ ein.
@@ -170,7 +176,7 @@ period: day
 | Reparatur „keine Statistik“ | Dem Sensor fehlt die `state_class`. Anderen Sensor wählen oder die state_class ergänzen. |
 | Raum „noch keine Auswertung“ | Bisher weniger als 12 Nachtstunden für diesen Raum (die Nachtzeit steht in den Einstellungen; für eine Empfehlung braucht es 24), oder Werte über der Grenze „ignorieren über“. |
 | Hinweis „Kurvenwerte und gemessener Vorlauf weit auseinander“ | Heizkurven-Art und Kurvenwerte in den Einstellungen mit der Regelung vergleichen. |
-| Keine Kosten | Unter Reparaturen nach einer Meldung zum Preis sehen. Sonst Preisquelle in den Einstellungen wählen; bei „wie im Energie-Dashboard“ muss dort beim Stromnetz ein Preis hinterlegt sein. |
+| Keine Kosten | Unter Reparaturen nach einer Meldung zum Preis sehen. Sonst Preisquelle in den Einstellungen wählen; bei „wie im Energie-Dashboard“ muss dort ein Preis hinterlegt sein: beim Stromnetz (Kessel: Gas, Fernwärme: Wärme). |
 | Hinweis „Spreizung niedrig“, obwohl alles passt | Die übliche Spanne hängt von Wärmeerzeuger und Heizflächen ab – beides prüfen. Einzelne Hinweise lassen sich unter Reparaturen ignorieren. |
 | Seite nach einem Update leer | Seite neu laden bzw. App schließen und neu öffnen. |
 | Reparatur „Schreiben fehlgeschlagen“ | Die Ziel-Entität der Regelung war nicht erreichbar. Es wird alle 5 Minuten erneut versucht; der Schalter stoppt die Automatik. |
@@ -182,5 +188,5 @@ Diagnose: *Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ �
 
 1. Seite → **Einstellungen → 9 · Integration entfernen** (oder ⋮ *Konfigurieren → Integration entfernen …*): auf den Stand vor der Installation zurücksetzen (Vorschau + Bestätigung) oder alles so lassen. Eine eingeschaltete Automatik wird zuerst ausgeschaltet.
 2. *Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen*.
-3. Beim Löschen werden die Ausgangswerte als `heat_curve_advisor_backup_<datum>.json` im Konfigurationsordner gespeichert und in einer Benachrichtigung angezeigt. Das Löschen selbst schreibt nichts Neues in die Heizung (nur wenn die Automatik noch an ist, einmalig ihren Wert beim Stoppen).
+3. Beim Löschen werden die Ausgangswerte als `heat_curve_advisor_backup_<datum>_<uhrzeit>_<eintrags-id>.json` im Konfigurationsordner gespeichert und in einer Benachrichtigung angezeigt. Das Löschen selbst schreibt nichts Neues in die Heizung (nur wenn die Automatik noch an ist, einmalig ihren Wert beim Stoppen).
 4. Optional: das Repository im Marketplace entfernen. Die Kostenstatistik lässt sich unter *Entwicklerwerkzeuge → Statistik* löschen.

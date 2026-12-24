@@ -16,7 +16,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from .const import DOMAIN
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
-from .entity import HeatCurveEntity
+from .entity import HeatCurveEntity, remove_unused
 
 # Writes go to one heating controller: one at a time.
 PARALLEL_UPDATES = 1
@@ -29,8 +29,11 @@ async def async_setup_entry(
 ) -> None:
     """Set up the switch only when writing is configured."""
     coordinator = entry.runtime_data
+    switches = []
     if coordinator.virtual is not None and coordinator.virtual.target:
-        async_add_entities([VirtualWriteSwitch(coordinator)])
+        switches.append(VirtualWriteSwitch(coordinator))
+    remove_unused(hass, entry, "switch", {s.unique_id for s in switches})
+    async_add_entities(switches)
 
 
 class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):

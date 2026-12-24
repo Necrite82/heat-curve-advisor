@@ -11,7 +11,7 @@ from datetime import datetime
 import itertools
 from statistics import median
 
-from .data import DayRecord, HourRecord, exclusion_reason
+from .data import MIN_HEATING_FLOW, DayRecord, HourRecord, exclusion_reason
 from .regression import LinearFit, robust_linear_fit
 from .sources import FUEL_SOURCES, HEAT_PUMPS, profile, spread_band
 
@@ -168,15 +168,21 @@ def _period_ratio(num: list[float | None], den: list[float | None]) -> float | N
     return sum(a for a, _ in pairs) / total_den
 
 
+def _is_heating(h: HourRecord) -> bool:
+    """The heating really ran in this hour (as far as the data tells)."""
+    if exclusion_reason(h) or (h.flow_target is not None and h.flow_target < MIN_HEATING_FLOW):
+        return False
+    if h.heat_heating is not None:
+        return h.heat_heating >= MIN_HOUR_HEAT_KWH
+    return h.fuel != 0 and h.elec_heating != 0  # None: not metered
+
+
 def analyse_spread(hours: list[HourRecord], source: str = "air_hp") -> tuple[float | None, int]:
     """Median flow - return temperature in heating hours (not DHW, not defrost)."""
     vals = [
         h.flow_actual - h.return_temp
         for h in hours
-        if h.flow_actual is not None
-        and h.return_temp is not None
-        and not exclusion_reason(h)
-        and (h.heat_heating is None or h.heat_heating >= MIN_HOUR_HEAT_KWH)
+        if h.flow_actual is not None and h.return_temp is not None and _is_heating(h)
     ]
     # Boilers and district heating may run far larger spreads than heat pumps.
     limit = 25.0 if source in HEAT_PUMPS else 70.0
@@ -221,14 +227,7 @@ def count_starts(
 
 
 def _heating_returns(hours: list[HourRecord]) -> list[float]:
-    return [
-        h.return_temp
-        for h in hours
-        if h.return_temp is not None
-        and not exclusion_reason(h)
-        and (h.heat_heating is None or h.heat_heating >= MIN_HOUR_HEAT_KWH)
-        and (h.flow_target is None or h.flow_target >= 20.0)
-    ]
+    return [h.return_temp for h in hours if h.return_temp is not None and _is_heating(h)]
 
 
 def analyse_efficiency(
@@ -249,8 +248,12 @@ def analyse_efficiency(
             _period_ratio([d.heat_dhw for d in days], [d.elec_dhw for d in days]), 2
         )
     if source in FUEL_SOURCES:
+        # A gap in the hot water meter must not look like heat that got lost.
+        metered_dhw = any(d.heat_dhw is not None for d in days)
         heat = [
-            (d.heat_heating or 0.0) + (d.heat_dhw or 0.0) if d.heat_heating is not None else None
+            None
+            if d.heat_heating is None or (metered_dhw and d.heat_dhw is None)
+            else d.heat_heating + (d.heat_dhw or 0.0)
             for d in days
         ]
         eff = _period_ratio(heat, [d.fuel for d in days])

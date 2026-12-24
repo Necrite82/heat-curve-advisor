@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from statistics import median
 
 # A flag (e.g. DHW active, defrost) counts as "active" in an hour if its
 # hourly mean (0..1) is above this value.
@@ -41,6 +42,31 @@ class HourRecord:
     def outdoor(self) -> float | None:
         """Damped outdoor temperature if available, else the raw one."""
         return self.t_out_damped if self.t_out_damped is not None else self.t_out
+
+
+# Outdoor values outside this range, or this far from the median of their day,
+# are sensor faults. One of them would tilt every fitted line.
+OUTDOOR_RANGE = (-50.0, 55.0)
+MAX_OFF_MEDIAN = 25.0
+
+
+def drop_outdoor_faults(hours: list[HourRecord]) -> None:
+    """Clear impossible outdoor temperatures (in place)."""
+    for name in ("t_out", "t_out_damped"):
+        by_day: dict[date, list[HourRecord]] = {}
+        for rec in hours:
+            value = getattr(rec, name)
+            if value is None:
+                continue
+            if not OUTDOOR_RANGE[0] <= value <= OUTDOOR_RANGE[1]:  # also NaN
+                setattr(rec, name, None)
+                continue
+            by_day.setdefault(rec.local_date, []).append(rec)
+        for recs in by_day.values():
+            middle = median(getattr(r, name) for r in recs)
+            for rec in recs:
+                if abs(getattr(rec, name) - middle) > MAX_OFF_MEDIAN:
+                    setattr(rec, name, None)
 
 
 def exclusion_reason(rec: HourRecord) -> str | None:

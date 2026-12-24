@@ -110,7 +110,12 @@ class CurveModel:
                     break
                 p[keys[0]] -= (d * fw - b * fc) / det
                 p[keys[1]] -= (-c * fw + a * fc) / det
-        return self._finalise(p, keys, d_warm, d_cold, allowed, ranges)
+        new, notes = self._finalise(p, keys, d_warm, d_cold, allowed, ranges)
+        more = [s.key for s in self.specs if s.key not in keys]
+        if new == self.params and not parallel and more:
+            # The usual two do not get there, e.g. to pivot a steep curve.
+            new, notes = self._finalise(p, [*keys, *more], d_warm, d_cold, allowed, ranges)
+        return new, notes
 
     def _finalise(
         self,
@@ -146,6 +151,8 @@ class CurveModel:
             best_err = math.inf
             for q in candidates:
                 err = (self.vl(T_WARM, q) - want_w) ** 2 + (self.vl(T_COLD, q) - want_c) ** 2
+                if len(keys) > 2:  # rather two values to set than three
+                    err += 0.1 * sum(q[k] != self.params[k] for k in keys)
                 if err < best_err - 1e-9:
                     best, best_err = q, err
             if best != self.params:

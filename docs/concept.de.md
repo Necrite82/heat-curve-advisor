@@ -1,6 +1,6 @@
 # Heizkurven-Assistent (Heat Curve Advisor) – Konzept
 
-Status: Konzept (Beta-Planung) · noch kein Code
+Status: Historisches Planungsdokument. Maßgeblich ist die [Dokumentation](dokumentation.md).
 
 Abgrenzung: Ähnliche Projekte gibt es (z. B. „Heating Curve Optimizer“, regelt kostenoptimiert; „WDA Sensor“, eigene Heizkurve als Sensor). Der Heizkurven-Assistent **misst und berät** zur vorhandenen Herstellerkurve, herstellerunabhängig – das bietet in dieser Form bisher keins.
 

@@ -12,7 +12,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 import itertools
 import math
+import re
 from typing import Any
+import unicodedata
 
 HOUR = timedelta(hours=1)
 
@@ -60,7 +62,9 @@ def hourly_prices(
 
 
 # Subunits of common currencies: 100 of them are one unit.
-_CENTS = {"ct", "c", "¢", "cent", "cents", "p", "pence", "öre", "øre", "ore", "gr", "rp", "snt"}
+_CENTS = {"c", "p", "€c", "$c", "c€", "c$", "pence", "öre", "øre", "ore", "gr", "rp", "snt"}
+# Written out or national signs; besides these, ISO codes and symbols are money.
+_MONEY = {"euro", "euros", "dollar", "dollars", "kr", "kč", "zł", "ft", "lei", "fr", "sfr", "din"}
 _ENERGY = {
     "wh": 1000.0,
     "kwh": 1.0,
@@ -91,6 +95,17 @@ _AMOUNTS = {
 }
 
 
+def _money_factor(text: str) -> float | None:
+    """1 for a currency, 0.01 for its cents, None if it is no money."""
+    money = text.strip().rstrip(".").replace(" ", "").replace("-", "")
+    # also "EURct", "ct€", "cts", "US¢"
+    if money in _CENTS or "¢" in money or re.search(r"^ct|cts?$|cents?", money):
+        return 0.01
+    if money in _MONEY or (re.fullmatch(r"[a-z]{3}", money) and money not in _ENERGY):
+        return 1.0
+    return 1.0 if any(unicodedata.category(char) == "Sc" for char in money) else None
+
+
 def price_unit(unit: str | None) -> tuple[float, str | None] | None:
     """(factor to currency per kWh, m³ or kg, kind of amount) of a price unit.
 
@@ -100,12 +115,13 @@ def price_unit(unit: str | None) -> tuple[float, str | None] | None:
     if the unit is no price per amount.
     """
     text = str(unit or "").strip().lower()
-    money, slash, amount = text.partition("/")
-    money, amount = money.strip(), amount.strip()
-    money = money.rstrip(".").replace(" ", "")
-    # also "EURct", "c€", "€-cent"
-    cents = money in _CENTS or money.endswith(("ct", "cent", "cents")) or money in ("c€", "c$")
-    factor = 0.01 if cents else 1.0
+    if not text:
+        return 1.0, None
+    money, slash, amount = re.sub(r"\s(per|pro)\s", "/", text).partition("/")
+    amount = amount.strip()
+    factor = _money_factor(money)
+    if factor is None:
+        return None
     if not slash:
         return factor, None
     if amount in _ENERGY:

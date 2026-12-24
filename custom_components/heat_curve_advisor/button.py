@@ -24,7 +24,16 @@ async def async_setup_entry(
     async_add_entities([CurveChangedButton(coordinator), RecalculateButton(coordinator)])
 
 
-class CurveChangedButton(HeatCurveEntity, ButtonEntity):
+class AdvisorButton(HeatCurveEntity, ButtonEntity):
+    """A button that also works while the last analysis failed."""
+
+    @property
+    def available(self) -> bool:
+        """Always."""
+        return True
+
+
+class CurveChangedButton(AdvisorButton):
     """Button "I changed the heating curve": starts a new observation period."""
 
     _attr_entity_category = EntityCategory.CONFIG
@@ -37,7 +46,7 @@ class CurveChangedButton(HeatCurveEntity, ButtonEntity):
         await self.coordinator.async_mark_changed("button")
 
 
-class RecalculateButton(HeatCurveEntity, ButtonEntity):
+class RecalculateButton(AdvisorButton):
     """Run the analysis now."""
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC

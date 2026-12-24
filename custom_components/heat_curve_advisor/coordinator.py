@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import datetime, timedelta
 import hashlib
 import itertools
 import logging
+import math
 from typing import Any
 
 from homeassistant.components.recorder import get_instance, history
@@ -156,11 +158,11 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             update_interval=UPDATE_INTERVAL,
         )
         self._store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}"
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}", atomic_writes=True
         )
         # Hours with overrides and status flags, older than the state history.
         self._history_store: Store[dict[str, Any]] = Store(
-            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history"
+            hass, STORAGE_VERSION, f"{DOMAIN}.{entry.entry_id}.history", atomic_writes=True
         )
         self._history: dict[str, dict[str, float]] = {}
         # Every target the virtual sensor ever had: measurements, no settings.
@@ -170,6 +172,12 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self.current_params: dict[str, float] = {}
         # Values the collected data belongs to (each lasted at least 12 h).
         self.lasting_params: dict[str, float] = {}
+        # The same as shown by the entities (their unit), for the saved settings.
+        self._lasting_raw: dict[str, float] = {}
+        # Parameters whose entity has never delivered a number so far: only the
+        # number typed into the form is known, and it may be wrong.
+        self._unread: set[str] = set()
+        self._analysing = asyncio.Lock()
         # VirtualRoomManager, set in __init__.py if configured.
         self.virtual: Any = None
         # Settings before installation; never overwritten automatically.
@@ -285,17 +293,28 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         if held - self.virtual_targets:
             self.virtual_targets |= held
             await self._async_save()
-        snapshot = capture(self._states(self.settings_entities()))
+        wanted = self.settings_entities()
+        snapshot = capture(self._states(wanted))
+        params = {k: v for k, v in self.current_params.items() if k not in self._unread}
+        if not force:
+            # An automation may be boosting right now: the original settings are
+            # the values that applied before.
+            params.update((k, v) for k, v in self.lasting_params.items() if k in params)
+            for entity_id, value in self._lasting_raw.items():
+                if entity_id in snapshot:
+                    snapshot[entity_id]["state"] = str(value)
         if self.baseline is None or force:
+            before = (self.baseline or {}).get("entities", {})
             self.baseline = {
                 "ts": dt_util.utcnow().isoformat(),
-                "curve_params": dict(self.current_params),
-                "entities": snapshot,
+                "curve_params": params,
+                # Not reachable right now: the value saved before is kept.
+                "entities": {k: v for k, v in before.items() if k in wanted} | snapshot,
             }
             await self._async_save()
             return
         merged = merge_missing(self.baseline.get("entities", {}), snapshot)
-        params = {**self.current_params, **self.baseline.get("curve_params", {})}
+        params = {**params, **self.baseline.get("curve_params", {})}
         if merged != self.baseline.get("entities") or params != self.baseline.get("curve_params"):
             self.baseline["entities"] = merged
             self.baseline["curve_params"] = params
@@ -353,8 +372,19 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 done.append(action)
             except Exception as err:  # report every failure to the user, never abort
                 failed[action.entity_id] = str(err)
-        if done:
+        if failed and before:
+            # Not written: what an undo should bring back is still the old entry.
+            if done:
+                old = before.get("entities", {})
+                self.pre_restore["entities"].update({k: old[k] for k in failed if k in old})
+            else:
+                self.pre_restore = before
+            await self._async_save()
+        curve = set(self.conf.get(CONF_CURVE_ENTITIES, {}).values())
+        if curve & {a.entity_id for a in done}:
             await self.async_mark_changed("restore")
+        elif done:
+            await self.async_request_refresh()
         return done, skipped, failed
 
     def typed_params(self, params: dict[str, float]) -> dict[str, float]:
@@ -409,17 +439,23 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         conf = self.conf
         params = dict(conf.get(CONF_CURVE_PARAMS, {}))
         known = self._last_params or {}
+        self._unread = set()
         for key, entity_id in conf.get(CONF_CURVE_ENTITIES, {}).items():
             state = self.hass.states.get(entity_id)
             try:
-                params[key] = param_celsius(
+                value = param_celsius(
                     key,
                     float(state.state),  # type: ignore[union-attr]
                     state.attributes.get(ATTR_UNIT_OF_MEASUREMENT),  # type: ignore[union-attr]
                 )
             except (AttributeError, TypeError, ValueError):
-                if key in known:
-                    params[key] = known[key]
+                value = math.nan
+            if math.isfinite(value):
+                params[key] = value
+            elif key in known:
+                params[key] = known[key]
+            else:
+                self._unread.add(key)
         return params
 
     def _add_change(self, ts: datetime, source: str) -> bool:
@@ -449,6 +485,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self.current_params = params
         dirty = False
         self.lasting_params = dict(params)
+        self._lasting_raw = {}
         keys = {eid: key for key, eid in self.conf.get(CONF_CURVE_ENTITIES, {}).items()}
         entity_ids = list(keys)
         temporary: set[float] = set()
@@ -475,8 +512,14 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 key = f"value:{entity_id}"
                 series, points[key] = merge_points(self._history.get(key, {}), series, start)
                 lasting = lasting_value(series, start, end)
-                if lasting is not None and state and state.state != STATE_UNAVAILABLE:
-                    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+                if lasting is not None:
+                    # Also while it is unavailable: then its last value may be a boost.
+                    if state is not None:
+                        unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+                    else:
+                        entry = er.async_get(self.hass).async_get(entity_id)
+                        unit = entry.unit_of_measurement if entry else None
+                    self._lasting_raw[entity_id] = lasting
                     key = keys[entity_id]
                     self.lasting_params[key] = param_celsius(key, lasting, unit)
                 changes, temp = analyse_param_history(series, start, end)
@@ -485,10 +528,12 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                     dirty |= self._add_change(ts, "entity")
         fixed_keys = set(params) - set(self.conf.get(CONF_CURVE_ENTITIES, {}))
         old = self._last_params or {}
-        if self._last_params is not None and any(old.get(k) != params.get(k) for k in fixed_keys):
+        # A parameter not known before (curve type chosen later) is no change.
+        if any(k in old and old[k] != params[k] for k in fixed_keys):
             dirty |= self._add_change(dt_util.utcnow(), "options")
-        if params != self._last_params:
-            self._last_params = params
+        read = {k: v for k, v in params.items() if k not in self._unread}
+        if read != self._last_params:
+            self._last_params = read
             dirty = True
         if dirty:
             await self._async_save()
@@ -511,6 +556,46 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                 translation_placeholders={"entity": entity_id},
             )
 
+    def _check_entities(self) -> None:
+        """Repair issue for configured entities that no longer exist.
+
+        Without it a renamed curve entity would silently keep its last value.
+        """
+        if not self.hass.is_running:
+            return  # others may still be loading
+        conf = self.conf
+        registry = er.async_get(self.hass)
+        ids = {*conf.get(CONF_CURVE_ENTITIES, {}).values(), *conf.get(CONF_FLAG_ENTITIES, [])}
+        if conf.get(CONF_COMPRESSOR):
+            ids.add(conf[CONF_COMPRESSOR])
+        prefix = f"entity_missing_{self.config_entry.entry_id}_"
+        missing = {
+            f"{prefix}{short_hash(eid)}": eid
+            for eid in ids
+            if self.hass.states.get(eid) is None
+            and ((entry := registry.async_get(eid)) is None or entry.disabled_by)
+        }
+        self._delete_other_issues(prefix, set(missing))
+        for issue_id, entity_id in missing.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                config_entry_id=self.config_entry.entry_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="entity_missing",
+                translation_placeholders={"entity": entity_id},
+            )
+
+    async def async_wait_idle(self) -> None:
+        """Wait until a running analysis has finished (when unloading)."""
+        try:
+            async with asyncio.timeout(20), self._analysing:
+                pass
+        except TimeoutError:
+            _LOGGER.warning("The analysis is still running while the entry is unloaded")
+
     def _delete_other_issues(self, prefix: str, wanted: set[str]) -> None:
         """Remove issues that no longer apply, also of replaced sensors."""
         for issue_id in [
@@ -521,6 +606,10 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     async def _async_update_data(self) -> AnalysisResult:
+        async with self._analysing:
+            return await self._async_analyse()
+
+    async def _async_analyse(self) -> AnalysisResult:
         conf = self.conf
         end = dt_util.utcnow().replace(minute=0, second=0, microsecond=0)
         start = end - timedelta(days=int(conf.get(CONF_LOOKBACK_DAYS, DEFAULT_LOOKBACK_DAYS)))
@@ -532,6 +621,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             self._history.get("temporary", {}), dict.fromkeys(found, 1.0), start, settled
         )
         await self.async_update_baseline()
+        self._check_entities()
         rooms_conf: dict[str, dict[str, Any]] = conf.get(CONF_ROOMS, {})
         # One sensor may serve several fields (e.g. target = actual flow).
         temp_ids: dict[str, list[str]] = {}
@@ -573,11 +663,16 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                     no_attributes=True,
                 )
             )
-            for entity_id, states in hist.items():
+            for entity_id in flag_ids:
+                states = list(hist.get(entity_id, []))
+                # The recorder forgets a state that has not changed for days.
+                state = self.hass.states.get(entity_id)
+                if state and (not states or state.last_changed > states[-1].last_changed):
+                    states.append(state)
                 flags[entity_id] = on_fractions(states, start, end)
         for entity_id in flag_ids:
             flags[entity_id], history_new[entity_id] = merge_history(
-                self._history.get(entity_id, {}), flags.get(entity_id, {}), start, settled
+                self._history.get(entity_id, {}), flags.get(entity_id, {}), start, end
             )
         if history_new != self._history:
             self._history = history_new
@@ -599,7 +694,10 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         for rec in hours:
             if rec.start.timestamp() in temporary:
                 rec.flags["temporary_override"] = 1.0
-        model = build_model(conf.get(CONF_CURVE_MODEL), self.lasting_params)
+        # No parameter advice from a number that was only typed into the form.
+        model = (
+            None if self._unread else build_model(conf.get(CONF_CURVE_MODEL), self.lasting_params)
+        )
         cfg = AnalysisConfig(
             rooms=[
                 RoomConfig(

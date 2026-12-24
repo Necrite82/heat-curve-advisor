@@ -126,7 +126,7 @@
           "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
           "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP.",
           "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and cost per hour\".",
-          "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set for the grid under Settings → Dashboards → Energy. Energy price per kWh only, without standing charge.",
+          "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set there for the energy of your heating: electricity grid (heat pump), gas or district heating. For oil, pellets and wood please choose your own entity or a fixed price. Energy price per kWh only, without standing charge.",
           "price_entity": "Entity with the price per kWh (boilers: per m³, litre or kg), e.g. from Tibber, Octopus or your own sensor.",
           "price_fixed": "In your currency per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
           "fixed_costs": "Standing charge, meter fee or grid fee flat rate if the heating has its own meter. Shown separately, never included in the kWh price.",
@@ -190,8 +190,9 @@
       "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the flow when cold at least as high as when warm, and the design outdoor temperature at most 10 °C.",
       "required": "Please fill this in – the chosen price source needs it.",
       "price_unit": "This unit is no price per kWh, m³, litre, kg or tonne.",
-      "room_no_statistics": "At least one selected sensor has no long-term statistics (state_class missing) or no longer exists. Please select only sensors with statistics.",
-      "rooms_required": "Please select at least one room."
+      "room_no_statistics": "{sensor} has no long-term statistics (state_class missing) or no longer exists. Please select only sensors with statistics.",
+      "rooms_required": "Please select at least one room.",
+      "in_future": "This time is in the future – there would be nothing to analyse."
     },
     "abort": {
       "already_configured": "There is already a Heat Curve Advisor for this heating circuit (this flow target).",
@@ -337,7 +338,7 @@
           "fuel_efficiency": "Share of the fuel that arrives as heat. Leave empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
           "source_temp": "Ground source heat pumps only: brine temperature entering the heat pump. Used to compute the cost per degree of flow temperature from your own COP.",
           "power": "Electrical power of the heat pump right now (W or kW). For \"Now: kW and cost per hour\".",
-          "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set for the grid under Settings → Dashboards → Energy. Energy price per kWh only, without standing charge.",
+          "price_source": "Where does the price come from? \"As in the Energy dashboard\" uses the price set there for the energy of your heating: electricity grid (heat pump), gas or district heating. For oil, pellets and wood please choose your own entity or a fixed price. Energy price per kWh only, without standing charge.",
           "price_entity": "Entity with the price per kWh (boilers: per m³, litre or kg), e.g. from Tibber, Octopus or your own sensor.",
           "price_fixed": "In your currency per kWh (boilers: per m³, litre or kg), e.g. 0.3074. A change applies from the moment of the change – hours already booked stay as they are.",
           "fixed_costs": "Standing charge, meter fee or grid fee flat rate if the heating has its own meter. Shown separately, never included in the kWh price.",
@@ -383,7 +384,7 @@
           "lookback_days": "How many days back are analysed. More days cover more outdoor temperatures.",
           "night_start": "Rooms are judged at night only, without sun and daily life.",
           "night_end": "End of the night. Must differ from the start.",
-          "max_valid_room": "Higher room values count as disturbed (e.g. wood stove) and are ignored."
+          "max_valid_room": "Higher room values count as disturbed (e.g. wood stove) and are ignored. Everything up to 3 K above the target of the room always counts."
         }
       },
       "virtual": {
@@ -394,7 +395,7 @@
           "virtual_write": "Write value to the heating controller",
           "virtual_target": "Target entity (e.g. remote room temperature)",
           "virtual_accept_risk": "I have read the warning and accept the risk",
-          "virtual_stop_value": "Value written when writing stops (optional)"
+          "virtual_stop_value": "Value written when writing stops (optional, in the controller's unit)"
         },
         "data_description": {
           "virtual_stop_value": "Written once when writing is switched off or stops because of missing room data, so the controller does not keep using a frozen value. Example EMS-ESP: −1 switches the remote room sensor off – check your controller's documentation. Leave empty to write nothing.",
@@ -452,7 +453,7 @@
       },
       "remove_done": {
         "title": "Ready to remove",
-        "description": "Done. Save this step, then: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete.\n\nOn deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification. Deleting itself changes nothing on the heating."
+        "description": "Done. Save this step, then: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete.\n\nOn deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification. Deleting itself changes nothing on the heating.{stop}"
       }
     },
     "error": {
@@ -469,8 +470,10 @@
       "stop_out_of_range": "The target entity does not allow this value.",
       "required": "Please fill this in – the chosen price source needs it.",
       "price_unit": "This unit is no price per kWh, m³, litre, kg or tonne.",
-      "room_no_statistics": "At least one selected sensor has no long-term statistics (state_class missing) or no longer exists. Please select only sensors with statistics.",
-      "rooms_required": "Please select at least one room."
+      "room_no_statistics": "{sensor} has no long-term statistics (state_class missing) or no longer exists. Please select only sensors with statistics.",
+      "rooms_required": "Please select at least one room.",
+      "in_future": "This time is in the future – there would be nothing to analyse.",
+      "target_used": "Another entry already writes to this target. The two would overwrite each other all the time."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
@@ -661,6 +664,10 @@
     "price_missing": {
       "title": "No price for more than a day",
       "description": "`{entity}` has shown no price for more than 24 hours. Until it does, no costs are booked. Once the price is back, the missing hours (up to 7 days) are added. If the entity no longer exists, please choose another price source in the settings."
+    },
+    "entity_missing": {
+      "title": "Entity {entity} no longer exists",
+      "description": "The entity `{entity}` chosen in the settings no longer exists or is disabled. Without it, changes of the heating curve or disturbed hours (hot water, defrost) are not noticed. Please choose another entity in the settings of the Heat Curve Advisor or clear the field."
     }
   },
   "exceptions": {

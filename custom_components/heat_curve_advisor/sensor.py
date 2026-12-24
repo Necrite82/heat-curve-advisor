@@ -22,7 +22,7 @@ from .analysis.engine import AnalysisResult
 from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS
 from .const import CONF_HEAT_SOURCE
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
-from .entity import HeatCurveEntity
+from .entity import HeatCurveEntity, remove_unused
 
 # Values come from the coordinator; no requests per entity.
 PARALLEL_UPDATES = 0
@@ -309,6 +309,7 @@ async def async_setup_entry(
     entities.append(EnergyTodaySensor(coordinator))
     if coordinator.virtual is not None and coordinator.virtual.rooms:
         entities.append(VirtualRoomSensor(coordinator))
+    remove_unused(hass, entry, "sensor", {e.unique_id for e in entities})
     async_add_entities(entities)
 
 
@@ -436,7 +437,13 @@ class EnergyTodaySensor(HeatCurveEntity, SensorEntity):
     @property
     def native_unit_of_measurement(self) -> str | None:
         source = self.coordinator.conf.get(CONF_HEAT_SOURCE, "air_hp")
-        return None if source in FUEL_SOURCES else "kWh"
+        return self.coordinator.costs.meter_unit if source in FUEL_SOURCES else "kWh"
+
+    @property
+    def device_class(self) -> SensorDeviceClass | None:
+        """Energy, unless a fuel meter counts in m³, litres or kg."""
+        unit = self.native_unit_of_measurement
+        return SensorDeviceClass.ENERGY if unit in ("Wh", "kWh", "MWh", "MJ", "GJ") else None
 
     @property
     def native_value(self) -> float | None:

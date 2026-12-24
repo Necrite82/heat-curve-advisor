@@ -9,6 +9,7 @@ Unavailable states are ignored (the previous value continues).
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import datetime, timedelta
 
@@ -83,30 +84,47 @@ def lasting_value(
     """
     last: float | None = None
     runs = _runs(changes, start, end)
-    for i, (_, _, value) in enumerate(runs):
-        if _stable(runs, i, min_stable):
+    for (_, _, value), stable in zip(runs, _stable(runs, min_stable), strict=True):
+        if stable:
             last = value
     return last
 
 
-def _stable(runs: list[list], index: int, min_stable: timedelta) -> bool:
-    """The value lasted long enough, or is the usual one around short boosts.
+def _stable(runs: list[list], min_stable: timedelta) -> list[bool]:
+    """For each run: it lasted long enough, or is the usual value around short boosts.
 
     With a boost in the morning and one in the evening the normal value never
     lasts 12 h in one piece, but it applies most of the time.
     """
-    run_start, run_end, value = runs[index]
-    if run_end - run_start >= min_stable:
-        return True
-    low, high = run_start - 3 * min_stable, run_end + 3 * min_stable
-    same = total = timedelta()
-    for start, end, other in runs:
-        length = min(end, high) - max(start, low)
-        if length > timedelta():
-            total += length
-            if other == value:
-                same += length
-    return same >= min_stable and same > total * 0.6
+    out = []
+    # The surroundings (36 h on both sides) move along with the runs: a busy
+    # automation gives thousands of them.
+    total, per_value = timedelta(), defaultdict(timedelta)
+    first = after = 0
+    for run_start, run_end, value in runs:
+        low, high = run_start - 3 * min_stable, run_end + 3 * min_stable
+        while after < len(runs) and runs[after][0] < high:
+            total += runs[after][1] - runs[after][0]
+            per_value[runs[after][2]] += runs[after][1] - runs[after][0]
+            after += 1
+        while runs[first][1] <= low:
+            total -= runs[first][1] - runs[first][0]
+            per_value[runs[first][2]] -= runs[first][1] - runs[first][0]
+            first += 1
+        around, same = total, per_value[value]
+        # Only the outermost runs reach beyond the surroundings.
+        for outside, other in (
+            (low - runs[first][0], runs[first][2]),
+            (runs[after - 1][1] - high, runs[after - 1][2]),
+        ):
+            if outside > timedelta():
+                around -= outside
+                if other == value:
+                    same -= outside
+        out.append(
+            run_end - run_start >= min_stable or (same >= min_stable and same > around * 0.6)
+        )
+    return out
 
 
 def _runs(
@@ -136,8 +154,8 @@ def analyse_param_history(
     temporary: set[float] = set()
     previous: float | None = None
     runs = _runs(changes, start, end)
-    for i, (run_start, run_end, value) in enumerate(runs):
-        if _stable(runs, i, min_stable):
+    for (run_start, run_end, value), stable in zip(runs, _stable(runs, min_stable), strict=True):
+        if stable:
             if previous is not None and value != previous:
                 stable_changes.append(run_start)
             previous = value

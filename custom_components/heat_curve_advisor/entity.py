@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
-from .coordinator import HeatCurveCoordinator
+from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
+
+
+@callback
+def remove_unused(
+    hass: HomeAssistant, entry: HeatCurveConfigEntry, domain: str, used: set[str | None]
+) -> None:
+    """Remove entities the current settings no longer provide."""
+    registry = er.async_get(hass)
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if item.domain == domain and item.unique_id not in used:
+            registry.async_remove(item.entity_id)
 
 
 class HeatCurveEntity(CoordinatorEntity[HeatCurveCoordinator]):

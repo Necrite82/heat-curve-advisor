@@ -33,7 +33,7 @@ Planned: frost preview from the weather forecast, separate analysis of hybrid sy
 
 **Quality:** the integration follows Home Assistant's [Integration Quality Scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/) up to Gold – status per rule in [quality_scale.yaml](custom_components/heat_curve_advisor/quality_scale.yaml).
 
-See the full concept (German): [docs/concept.de.md](docs/concept.de.md)
+See the original concept (German, historical): [docs/concept.de.md](docs/concept.de.md)
 
 ## Installation (beta)
 

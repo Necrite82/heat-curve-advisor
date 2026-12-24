@@ -79,3 +79,9 @@ DEFAULT_MAX_FLOW: Final = 55.0
 DEFAULT_ROOM_TARGET: Final = 21.0
 
 STORAGE_VERSION: Final = 1
+
+# Limits shared by the setup dialogs and the settings page.
+FIXED_RANGE: Final = (-40, 40)  # design temperatures of a curve that are no setting
+MAX_PRICE: Final = 10000  # per meter unit, also for currencies with small units
+MAX_FIXED_COSTS: Final = 1000000
+STOP_RANGE: Final = (-150, 150)  # in the unit of the target (°C, °F or K offset)

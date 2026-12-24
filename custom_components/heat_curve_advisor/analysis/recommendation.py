@@ -69,7 +69,7 @@ class Recommendation:
 
 def _weighted(results: list[RoomResult], t_out: float) -> float:
     total_w = sum(r.config.weight for r in results)
-    return sum(r.error(t_out) * r.config.weight for r in results) / total_w
+    return sum(r.measured_error(t_out) * r.config.weight for r in results) / total_w
 
 
 def recommend(
@@ -108,7 +108,7 @@ def recommend(
     x_min = min(r.x_min for r in relevant)
     x_max = max(r.x_max for r in relevant)
     t_warm = max(x_min, min(T_WARM, x_max))
-    t_cold = max(T_COLD, x_min)
+    t_cold = x_min
     slope_known = x_max - x_min >= MIN_SPAN_FOR_SLOPE and t_cold < t_warm
     if not slope_known:
         # Only the level is known: judge it in the middle of the data, where
@@ -131,7 +131,9 @@ def recommend(
         if abs(measured.vl(middle) - model.vl(middle)) > MISMATCH:
             rec.reasons.append("curve_mismatch")
     # Distribution: some rooms too cool, others too warm at the same time.
-    errors = {r.config.name: (r.error(t_warm) + r.error(t_cold)) / 2 for r in relevant}
+    errors = {
+        r.config.name: (r.measured_error(t_warm) + r.measured_error(t_cold)) / 2 for r in relevant
+    }
     cool = sorted((n for n, e in errors.items() if e < -DIST_LIMIT), key=lambda n: errors[n])
     warm = sorted((n for n, e in errors.items() if e > DIST_LIMIT), key=lambda n: -errors[n])
     if cool and warm:
@@ -185,14 +187,18 @@ def _recommend(
     slope_known: bool,
 ) -> Recommendation:
     """Curve or single-room recommendation for the evaluated range."""
+
+    def ends(room: RoomResult) -> tuple[float, float]:
+        return room.measured_error(t_warm), room.measured_error(t_cold)
+
     # One single room too cold while the others are fine -> fix that room.
-    short = [r for r in relevant if min(r.error(t_warm), r.error(t_cold)) < SHORT_LIMIT]
+    short = [r for r in relevant if min(ends(r)) < SHORT_LIMIT]
     others = [r for r in relevant if r not in short]
     if (
         len(relevant) >= 3
         and len(short) == 1
         and others
-        and all(min(r.error(t_warm), r.error(t_cold)) >= -TOLERANCE for r in others)
+        and all(min(ends(r)) >= -TOLERANCE for r in others)
     ):
         return Recommendation(
             status="room_level", room=short[0].config.name, reasons=["single_room"]
@@ -200,22 +206,26 @@ def _recommend(
 
     e_warm = _weighted(relevant, t_warm)
     e_cold = _weighted(relevant, t_cold)
-    if e_warm + e_cold > 0:
-        # Do not cool the others down because of a few warm rooms.
-        spare = [
-            max(0.0, min(r.error(t) for r in relevant) + COLD_MARGIN) for t in (t_warm, t_cold)
-        ]
-        capped = min(e_warm, spare[0]), min(e_cold, spare[1])
-        if max(e_warm, e_cold) >= TOLERANCE > max(capped) and min(capped) > -TOLERANCE:
-            warm = {r.config.name: (r.error(t_warm) + r.error(t_cold)) / 2 for r in relevant}
-            names = sorted((n for n, e in warm.items() if e > DIST_LIMIT), key=lambda n: -warm[n])
-            return Recommendation(
-                status="room_level",
-                room=max(warm, key=lambda n: warm[n]),
-                warm_rooms=names,
-                reasons=["warm_rooms"],
-            )
-        e_warm, e_cold = capped
+    coldest = [min(r.measured_error(t) for r in relevant) for t in (t_warm, t_cold)]
+    # Do not cool the others down because of a few warm rooms.
+    capped = tuple(
+        min(e, max(0.0, room + COLD_MARGIN))
+        for e, room in zip((e_warm, e_cold), coldest, strict=True)
+    )
+    if (
+        e_warm + e_cold > 0
+        and max(e_warm, e_cold) >= TOLERANCE > max(capped)
+        and min(capped) > -TOLERANCE
+    ):
+        warm = {r.config.name: sum(ends(r)) / 2 for r in relevant}
+        names = sorted((n for n, e in warm.items() if e > DIST_LIMIT), key=lambda n: -warm[n])
+        return Recommendation(
+            status="room_level",
+            room=max(warm, key=lambda n: warm[n]),
+            warm_rooms=names,
+            reasons=["warm_rooms"],
+        )
+    e_warm, e_cold = capped
     if abs(e_warm) < TOLERANCE and abs(e_cold) < TOLERANCE:
         return Recommendation(status="ok", reasons=["comfortable"])
 
@@ -239,7 +249,7 @@ def _recommend(
         if t_cold > T_COLD:
             reasons.append("extrapolated")
 
-    reasons.insert(0, "too_cold" if (e_warm + e_cold) < 0 else "too_warm")
+    reasons.insert(0, _main_reason(-e_warm, -e_cold))
     rec = Recommendation(status="change", kind=kind, reasons=reasons)
 
     if model is None:
@@ -255,13 +265,20 @@ def _recommend(
                 for t in (T_WARM, T_COLD)
             ]
             d_warm, d_cold = min(d_warm, room[0]), min(d_cold, room[1])
-            if max(d_warm, d_cold) < 0.5:
+            if max(abs(d_warm), abs(d_cold)) < 0.5:
                 rec.status, rec.kind = "flow_limit", None
                 d_warm = d_cold = 0.0
     else:
         no_limit = FlowLimit(model, None, None)
         step = partial(
-            _best_step, model, d_warm, d_cold, kind == "parallel", gain=gain, tilt=slope_known
+            _best_step,
+            model,
+            d_warm,
+            d_cold,
+            kind == "parallel",
+            gain=gain,
+            tilt=slope_known,
+            coldest=list(zip((t_warm, t_cold), coldest, strict=True)),
         )
         new, notes = step(limit=limit)
         if limit.max_flow is not None:
@@ -285,14 +302,23 @@ def _recommend(
         # The effective change after rounding and limiting; it names the advice.
         d_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
         d_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
-        if rec.status == "change":
-            diff = d_cold - d_warm
-            rec.kind = "parallel" if abs(diff) < 0.5 else "steeper" if diff > 0 else "flatter"
+    if rec.status == "change":
+        # Named after what is really advised, not after what was wanted.
+        diff = d_cold - d_warm
+        rec.kind = "parallel" if abs(diff) < 0.5 else "steeper" if diff > 0 else "flatter"
+        rec.reasons[0] = _main_reason(d_warm, d_cold)
 
     rec.d_warm = round(d_warm, 1)
     rec.d_cold = round(d_cold, 1)
     rec.cost_pct = round((d_warm + d_cold) / 2 * cost_per_k * 100, 1)
     return rec
+
+
+def _main_reason(d_warm: float, d_cold: float) -> str:
+    """Why the flow changes by these values at the two ends."""
+    if min(d_warm, d_cold) < -SLACK and max(d_warm, d_cold) > SLACK:
+        return "mixed"  # too cool at one end, too warm at the other
+    return "too_cold" if d_warm + d_cold > 0 else "too_warm"
 
 
 def _best_step(
@@ -304,12 +330,15 @@ def _best_step(
     gain: float,
     ranges: bool = True,
     tilt: bool = True,
+    coldest: list[tuple[float, float]] | None = None,
 ) -> tuple[dict[str, float], list[str]]:
     """Best settable step towards the wanted flow change (unchanged: there is none).
 
     A step must not raise the flow above the maximum at any point of the
     curve, must not work against the wanted direction and must clearly bring
     the rooms closer to their targets. `tilt`: the slope may change, too.
+    `coldest`: deviation of the coldest room at outdoor temperatures; no step
+    may make it clearly too cold there.
     """
     points = (T_WARM, T_COLD, model.coldest())
     significant = TOLERANCE * gain
@@ -321,12 +350,19 @@ def _best_step(
             return False
         if model.vl(T_COLD, new) < model.vl(T_WARM, new):
             return False
+        for t_out, room in coldest or ():
+            change = (model.vl(t_out, new) - model.vl(t_out)) / gain
+            if change < -0.1 and room + change < SHORT_LIMIT:
+                return False
         e_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
         e_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
+        mean = (d_warm + d_cold) / 2
+        if d_warm * d_cold < 0 and abs(mean) < 0.3 * largest:
+            mean = 0.0  # opposite ends: the mean says little about the need
         for want, effect, least in (
             (d_warm, e_warm, largest / 2),
             (d_cold, e_cold, largest / 2),
-            ((d_warm + d_cold) / 2, (e_warm + e_cold) / 2, 0.0),
+            (mean, (e_warm + e_cold) / 2, 0.0),
         ):
             against = effect * (1 if want > 0 else -1) < -SLACK
             if abs(want) >= max(significant, least) and against:

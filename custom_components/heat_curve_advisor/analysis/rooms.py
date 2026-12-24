@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 import math
+from statistics import median
 
 from .data import MIN_HEATING_FLOW, HourRecord, room_exclusion_reason
 from .regression import robust_linear_fit
@@ -19,6 +20,13 @@ SUN_WEIGHT = 0.3
 # A room may be this much warmer than its target before its values are taken
 # for a wood stove, the sun or a wrong sensor (K).
 ROOM_MARGIN = 3.0
+# Below this (°C) it is no heated room but a sensor fault.
+MIN_VALID_ROOM = 5.0
+# Values this far (K) from the median of the room's nights are not counted.
+MAX_OFF_MEDIAN = 4.0
+# With metered heat: less than this per day (kWh) means the heating is off, even
+# if the controller goes on calculating a flow target in summer.
+MIN_DAY_HEAT = 2.0
 # Above this outdoor temperature nights say nothing about the heating curve.
 MAX_OUTDOOR = 15.0
 # Heating counts as on if it ran for this share of the last 24 hours (a night
@@ -27,6 +35,9 @@ HEATING_SHARE = 0.25
 # A day is sunny if its solar sum reaches this share of a clear day
 # (90th percentile of the days in the data, so the unit does not matter).
 SUNNY_SHARE = 0.5
+# A clear day is looked for within this many days: in December it brings far
+# less sun than in June.
+SUN_WINDOW = timedelta(days=30)
 
 
 @dataclass(frozen=True)
@@ -64,6 +75,10 @@ class RoomResult:
         """Expected deviation from the target (negative = too cold)."""
         return self.predict(t_out) - self.config.target
 
+    def measured_error(self, t_out: float) -> float:
+        """The same, but never beyond the outdoor range this room was measured in."""
+        return self.error(min(max(t_out, self.x_min), self.x_max))
+
     def cold_point(self, t_out: float = -10.0) -> float:
         """Coldest outdoor temperature that may be judged from the data.
 
@@ -95,26 +110,37 @@ def sunny_days(hours: list[HourRecord]) -> set[date]:
     totals = {d: sum(v) for d, v in sums.items() if len(v) >= MIN_SUN_HOURS}
     if len(totals) < 5:
         return set()
-    ranked = sorted(totals.values())
-    clear = ranked[min(len(ranked) - 1, int(len(ranked) * 0.9))]
-    if clear <= 0:
-        return set()
-    return {d for d, total in totals.items() if total >= SUNNY_SHARE * clear}
+    out: set[date] = set()
+    for day, total in totals.items():
+        near = sorted(v for d, v in totals.items() if abs(d - day) <= SUN_WINDOW)
+        clear = near[min(len(near) - 1, int(len(near) * 0.9))]
+        if len(near) >= 5 and clear > 0 and total >= SUNNY_SHARE * clear:
+            out.add(day)
+    return out
 
 
 def unheated_hours(hours: list[HourRecord]) -> set[datetime]:
     """Hours in which the heating was off for most of the last day (summer mode)."""
-    known = sorted(
-        (h.start, h.flow_target >= MIN_HEATING_FLOW) for h in hours if h.flow_target is not None
-    )
+    wanted = [
+        (h.start, float(h.flow_target >= MIN_HEATING_FLOW))
+        for h in hours
+        if h.flow_target is not None
+    ]
+    heat = [(h.start, h.heat_heating) for h in hours if h.heat_heating is not None]
+    return _off(wanted, HEATING_SHARE) | _off(heat, MIN_DAY_HEAT / 24)
+
+
+def _off(values: list[tuple[datetime, float]], least: float) -> set[datetime]:
+    """Hours whose mean over the last day is below `least`."""
+    known = sorted(values)
     out: set[datetime] = set()
-    first = on = 0
-    for i, (start, heated) in enumerate(known):
-        on += heated
+    first, total = 0, 0.0
+    for i, (start, value) in enumerate(known):
+        total += value
         while known[first][0] <= start - timedelta(hours=24):
-            on -= known[first][1]
+            total -= known[first][1]
             first += 1
-        if on < HEATING_SHARE * (i - first + 1):
+        if total < least * (i - first + 1) - 1e-9:
             out.add(start)
     return out
 
@@ -151,11 +177,15 @@ def analyse_rooms(
             if room_exclusion_reason(rec) or rec.start in unheated or rec.outdoor > MAX_OUTDOOR:  # type: ignore[operator]
                 continue
             value = rec.rooms.get(room.room_id)
-            if value is None or not math.isfinite(value) or value > limit:
+            if value is None or not math.isfinite(value) or not MIN_VALID_ROOM <= value <= limit:
                 continue
             xs.append(rec.outdoor)  # type: ignore[arg-type]
             ys.append(value)
             ws.append(SUN_WEIGHT if _after_sunny_day(rec, night_end, sunny) else 1.0)
+        if ys:
+            middle = median(ys)
+            near = [i for i, y in enumerate(ys) if abs(y - middle) <= MAX_OFF_MEDIAN]
+            xs, ys, ws = ([values[i] for i in near] for values in (xs, ys, ws))
         if len(xs) < 12:
             continue
         mean = sum(y * w for y, w in zip(ys, ws, strict=False)) / sum(ws)

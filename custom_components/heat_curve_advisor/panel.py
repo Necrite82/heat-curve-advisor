@@ -12,9 +12,15 @@ from typing import Any
 
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.loader import async_get_integration
 import voluptuous as vol
 
@@ -24,6 +30,7 @@ from .const import (
     CONF_CURVE_ENTITIES,
     CONF_CURVE_MODEL,
     CONF_DATA_FROM,
+    CONF_DESIGN_OUTDOOR,
     CONF_FLOW_TARGET,
     CONF_HEAT_SOURCE,
     CONF_MAX_FLOW,
@@ -79,6 +86,14 @@ async def _async_setup_panel(hass: HomeAssistant, state: dict[str, Any]) -> None
             [StaticPathConfig(STATIC_URL, str(Path(__file__).parent / "frontend"), False)]
         )
         state["files"] = True
+
+        @callback
+        def _entry_changed(_change: ConfigEntryChange, changed: ConfigEntry) -> None:
+            # An entry that is not loaded is disabled without an unload.
+            if changed.domain == DOMAIN and changed.disabled_by:
+                async_remove_panel_if_unused(hass, changed)
+
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed)
     integration = await async_get_integration(hass, DOMAIN)
     title = "Heizkurven-Assistent" if hass.config.language == "de" else "Heat Curve Advisor"
     await panel_custom.async_register_panel(
@@ -189,6 +204,7 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             # without an entity: taken over when the user confirms a change
             "typed": [k for k in params if k not in conf.get(CONF_CURVE_ENTITIES, {})],
             "max_flow": conf.get(CONF_MAX_FLOW),
+            "design_outdoor": conf.get(CONF_DESIGN_OUTDOOR),
             "measured": None
             if curve is None
             else {
@@ -238,6 +254,7 @@ def entry_data(hass: HomeAssistant, entry: ConfigEntry) -> dict[str, Any]:
             "load_m15": _r(building.heat_load(-15), 1),
             "load_m20": _r(building.heat_load(-20), 1),
             "quality": building.quality,
+            "estimated": building.estimated,
             "days": building.fit.n,
         },
         "efficiency": _efficiency(res),

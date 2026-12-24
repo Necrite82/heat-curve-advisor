@@ -1,6 +1,8 @@
 name: Release
 
-# Push an annotated tag "vX.Y.Z" (its message becomes the release notes).
+# Push an annotated tag "vX.Y.Z" (its message becomes the release notes):
+#   git tag -a --cleanup=whitespace -F notes.md vX.Y.Z
+# Without --cleanup=whitespace git drops the headings ("#") of the notes.
 # The tag must match the version in manifest.json; tests and validation must
 # pass. The release is published together with its ZIP, never without it.
 on:
@@ -39,6 +41,11 @@ jobs:
             echo "::error::Tag $TAG does not match manifest version $version"
             exit 1
           fi
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          if [ "$(git cat-file -t "refs/tags/$TAG")" != "tag" ]; then
+            echo "::error::$TAG is not an annotated tag: there would be no release notes"
+            exit 1
+          fi
       - name: Build ZIP (integration files at the root)
         run: |
           git archive --format=zip -o "$ZIP" "HEAD:$SRC"
@@ -46,7 +53,6 @@ jobs:
           unzip -p "$ZIP" manifest.json | jq -e '.domain == "heat_curve_advisor"'
       - name: Publish release with ZIP
         run: |
-          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
           git for-each-ref "refs/tags/$TAG" --format='%(contents)' > "$RUNNER_TEMP/notes.md"
           gh release create "$TAG" "$ZIP" --verify-tag \
             --title "$TAG (Beta)" --notes-file "$RUNNER_TEMP/notes.md"

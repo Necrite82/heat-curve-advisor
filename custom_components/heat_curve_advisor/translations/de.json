@@ -126,7 +126,7 @@
           "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
           "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet.",
           "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und Kosten je Stunde“.",
-          "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ nutzt den Preis, den du unter Einstellungen → Dashboards → Energie beim Stromnetz hinterlegt hast. Nur der Arbeitspreis je kWh, ohne Grundpreis.",
+          "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ übernimmt den Preis, der dort zur Energie deiner Heizung hinterlegt ist: Stromnetz (Wärmepumpe), Gas oder Fernwärme. Für Öl, Pellets und Holz bitte eine eigene Entität oder einen festen Preis wählen. Nur Arbeitspreis, ohne Grundpreis.",
           "price_entity": "Entität mit dem Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. von Tibber, Octopus oder ein eigener Sensor.",
           "price_fixed": "In deiner Währung je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
           "fixed_costs": "Grundpreis, Zählergebühr oder Netzentgelt-Pauschale, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt und nie in den kWh-Preis eingerechnet.",
@@ -190,8 +190,9 @@
       "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, der Vorlauf bei Kälte mindestens so hoch sein wie bei Wärme und die Auslegungs-Außentemperatur höchstens bei 10 °C.",
       "required": "Bitte ausfüllen – die gewählte Preisquelle braucht diese Angabe.",
       "price_unit": "Diese Einheit ist kein Preis je kWh, m³, Liter, kg oder Tonne.",
-      "room_no_statistics": "Mindestens ein gewählter Fühler hat keine Langzeitstatistik (state_class fehlt) oder existiert nicht mehr. Bitte nur Fühler mit Statistik wählen.",
-      "rooms_required": "Bitte mindestens einen Raum wählen."
+      "room_no_statistics": "{sensor} hat keine Langzeitstatistik (state_class fehlt) oder existiert nicht mehr. Bitte nur Fühler mit Statistik wählen.",
+      "rooms_required": "Bitte mindestens einen Raum wählen.",
+      "in_future": "Dieser Zeitpunkt liegt in der Zukunft – dann gäbe es nichts auszuwerten."
     },
     "abort": {
       "already_configured": "Für diesen Heizkreis (dieses Vorlauf-Soll) gibt es schon einen Heizkurven-Assistenten.",
@@ -337,7 +338,7 @@
           "fuel_efficiency": "Anteil des Brennstoffs, der als Wärme ankommt. Leer lassen = Faustwert: Brennwert 0,95, Kessel ohne Brennwert 0,85, Pellets/Holz 0,85.",
           "source_temp": "Nur für Sole/Wasser-Wärmepumpen: Temperatur der Sole (Eintritt in die Wärmepumpe). Damit werden die Kosten je Grad Vorlauf aus deiner eigenen Arbeitszahl berechnet.",
           "power": "Elektrische Leistung der Wärmepumpe jetzt (W oder kW). Für die Anzeige „Jetzt: kW und Kosten je Stunde“.",
-          "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ nutzt den Preis, den du unter Einstellungen → Dashboards → Energie beim Stromnetz hinterlegt hast. Nur der Arbeitspreis je kWh, ohne Grundpreis.",
+          "price_source": "Woher kommt der Preis? „Wie im Energie-Dashboard“ übernimmt den Preis, der dort zur Energie deiner Heizung hinterlegt ist: Stromnetz (Wärmepumpe), Gas oder Fernwärme. Für Öl, Pellets und Holz bitte eine eigene Entität oder einen festen Preis wählen. Nur Arbeitspreis, ohne Grundpreis.",
           "price_entity": "Entität mit dem Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. von Tibber, Octopus oder ein eigener Sensor.",
           "price_fixed": "In deiner Währung je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Änderungen gelten ab dem Zeitpunkt der Änderung – bereits berechnete Stunden bleiben unverändert.",
           "fixed_costs": "Grundpreis, Zählergebühr oder Netzentgelt-Pauschale, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt und nie in den kWh-Preis eingerechnet.",
@@ -383,7 +384,7 @@
           "lookback_days": "Wie viele Tage zurück ausgewertet wird. Mehr Tage heißt mehr verschiedene Außentemperaturen.",
           "night_start": "Räume werden nur nachts bewertet, ohne Sonne und Alltag.",
           "night_end": "Ende der Nacht. Darf nicht gleich dem Beginn sein.",
-          "max_valid_room": "Höhere Raumwerte gelten als Störung (z. B. Kaminofen) und zählen nicht."
+          "max_valid_room": "Höhere Raumwerte gelten als gestört (z. B. Kaminofen) und werden ignoriert. Mindestens zählt aber alles bis 3 K über dem Wunsch des Raums."
         }
       },
       "virtual": {
@@ -394,7 +395,7 @@
           "virtual_write": "Wert in die Heizung schreiben",
           "virtual_target": "Ziel-Entität (z. B. Raumtemperatur der Fernbedienung)",
           "virtual_accept_risk": "Ich habe den Warnhinweis gelesen und übernehme das Risiko",
-          "virtual_stop_value": "Wert beim Stoppen (optional)"
+          "virtual_stop_value": "Wert beim Stoppen (optional, in der Einheit des Reglers)"
         },
         "data_description": {
           "virtual_stop_value": "Wird einmal geschrieben, wenn das Schreiben ausgeschaltet wird oder wegen fehlender Raumdaten stoppt, damit der Regler nicht mit einem eingefrorenen Wert weiterregelt. Beispiel EMS-ESP: −1 schaltet den Fernfühler ab – bitte in der Doku deines Reglers prüfen. Leer lassen = nichts schreiben.",
@@ -452,7 +453,7 @@
       },
       "remove_done": {
         "title": "Bereit zum Entfernen",
-        "description": "Fertig. Speichere diesen Schritt, dann: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen.\n\nBeim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung. Das Löschen selbst ändert nichts an der Heizung."
+        "description": "Fertig. Speichere diesen Schritt, dann: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen.\n\nBeim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung. Das Löschen selbst ändert nichts an der Heizung.{stop}"
       }
     },
     "error": {
@@ -469,8 +470,10 @@
       "stop_out_of_range": "Die Ziel-Entität erlaubt diesen Wert nicht.",
       "required": "Bitte ausfüllen – die gewählte Preisquelle braucht diese Angabe.",
       "price_unit": "Diese Einheit ist kein Preis je kWh, m³, Liter, kg oder Tonne.",
-      "room_no_statistics": "Mindestens ein gewählter Fühler hat keine Langzeitstatistik (state_class fehlt) oder existiert nicht mehr. Bitte nur Fühler mit Statistik wählen.",
-      "rooms_required": "Bitte mindestens einen Raum wählen."
+      "room_no_statistics": "{sensor} hat keine Langzeitstatistik (state_class fehlt) oder existiert nicht mehr. Bitte nur Fühler mit Statistik wählen.",
+      "rooms_required": "Bitte mindestens einen Raum wählen.",
+      "in_future": "Dieser Zeitpunkt liegt in der Zukunft – dann gäbe es nichts auszuwerten.",
+      "target_used": "In dieses Ziel schreibt schon ein anderer Eintrag. Beide würden sich ständig überschreiben."
     },
     "abort": {
       "not_loaded": "Die Integration ist nicht geladen.",
@@ -661,6 +664,10 @@
     "price_missing": {
       "title": "Seit über einem Tag kein Preis",
       "description": "`{entity}` zeigt seit über 24 Stunden keinen Preis. Solange werden keine Kosten gebucht. Kommt der Preis zurück, werden die fehlenden Stunden (bis zu 7 Tage) nachgetragen. Gibt es die Entität nicht mehr, wähle bitte in den Einstellungen eine andere Preisquelle."
+    },
+    "entity_missing": {
+      "title": "Entität {entity} gibt es nicht mehr",
+      "description": "Die in den Einstellungen gewählte Entität `{entity}` gibt es nicht mehr oder sie ist deaktiviert. Ohne sie werden Änderungen an der Heizkurve bzw. gestörte Stunden (Warmwasser, Abtauen) nicht erkannt. Bitte in den Einstellungen des Heizkurven-Assistenten eine andere Entität wählen oder das Feld leeren."
     }
   },
   "exceptions": {

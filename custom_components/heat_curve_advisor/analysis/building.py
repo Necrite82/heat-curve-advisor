@@ -51,6 +51,19 @@ def _estimated_heat(d: DayRecord, source: str, fuel_efficiency: float | None) ->
     return None
 
 
+def _fit(heats: list[tuple[DayRecord, float | None]]) -> LinearFit | None:
+    """Mean heating power (kW) of the usable days against their outdoor temperature."""
+    points = [
+        (d.t_out, heat / d.energy_hours)
+        for d, heat in heats
+        if heat is not None and heat >= MIN_DAY_HEAT_KWH and d.t_out <= MAX_DAY_TEMP
+    ]
+    if len(points) < 5:
+        return None
+    fit = robust_linear_fit([p[0] for p in points], [p[1] for p in points])
+    return fit if fit is not None and fit.slope < 0 else None
+
+
 def analyse_building(
     days: list[DayRecord], source: str = "air_hp", fuel_efficiency: float | None = None
 ) -> BuildingResult | None:
@@ -59,22 +72,25 @@ def analyse_building(
     A heat meter is used directly; otherwise heat pumps estimate the heat
     from electricity and boilers from the fuel (marked as estimated).
     """
-    xs: list[float] = []
-    ys: list[float] = []
-    estimated = False
-    for d in days:
-        heat = d.heat_heating
-        if heat is None:
-            heat = _estimated_heat(d, source, fuel_efficiency)
-            estimated = estimated or heat is not None
-        if heat is None or heat < MIN_DAY_HEAT_KWH or d.t_out > MAX_DAY_TEMP:
-            continue
-        xs.append(d.t_out)
-        ys.append(heat / d.energy_hours)  # mean power in kW
-    if len(xs) < 5:
-        return None
-    fit = robust_linear_fit(xs, ys)
-    if fit is None or fit.slope >= 0:
+    # Measured heat alone if it is enough; a gap in the meter must not mix in
+    # an estimate.
+    fit = _fit([(d, d.heat_heating) for d in days])
+    estimated = fit is None or _quality(fit) == "poor"
+    if estimated:
+        metered_dhw = any(d.heat_dhw is not None for d in days)
+        heats = [
+            d.heat_heating
+            if d.heat_heating is not None
+            else None  # hot water of this day unknown
+            if source in FUEL_SOURCES and metered_dhw and d.heat_dhw is None
+            else _estimated_heat(d, source, fuel_efficiency)
+            for d in days
+        ]
+        if all(h == d.heat_heating for h, d in zip(heats, days, strict=True)):
+            estimated = False  # nothing to estimate from
+        else:
+            fit = _fit(list(zip(days, heats, strict=True)))
+    if fit is None:
         return None
     limit = fit.solve_x(0.0)
     if limit is None:

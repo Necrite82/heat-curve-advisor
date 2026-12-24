@@ -15,6 +15,8 @@ Safety rules for writing (opt-in only):
   cleared after the stop value was written: a stop that failed or was missed
   (controller offline, crash, restart) is repeated until it succeeds; after a
   change of the target the old one is still released, without blocking the new,
+- without a stop value the controller keeps our last value after a stop; this is
+  remembered, so a stop value configured later is still written,
 - if the controller shows another value than the one written (e.g. after its
   own restart), the value is sent again,
 - a call that does not return within WRITE_TIMEOUT counts as failed, so it
@@ -26,7 +28,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 import logging
 from typing import Any
 
@@ -66,10 +68,14 @@ _LOGGER = logging.getLogger(__name__)
 # jobs 20 s in all: a running write and the stop value must both fit in.
 WRITE_TIMEOUT = 8
 
+# A target without registry entry may appear late after a restart (YAML, MQTT):
+# only after this time it counts as gone.
+GONE_AFTER = timedelta(days=7)
+
 
 def virtual_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Storage of the write state (switch position, value at the controller)."""
-    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.virtual")
+    return Store(hass, STORAGE_VERSION, f"{DOMAIN}.{entry_id}.virtual", atomic_writes=True)
 
 
 class VirtualRoomManager:
@@ -103,12 +109,15 @@ class VirtualRoomManager:
         # Position of the switch; None: newly configured or never stored.
         self.enabled_stored: bool | None = stored.get("enabled")
         # {"target", "registry_id", "stop_value"} while the controller holds a
-        # value of ours.
+        # value of ours; "kept" is that value once writing stopped without a
+        # stop value (nothing more to do unless one is configured later).
         self.active: dict[str, Any] | None = stored.get("active")
         # The same for earlier targets that could not be released yet.
         self.owed: list[dict[str, Any]] = stored.get("owed", [])
         self._lock = asyncio.Lock()
         self._failing: set[bool] = set()  # reported failures (True: old target)
+        # Targets with a call that did not return in time: it may still arrive.
+        self._late: set[str] = set()
         self._stopping = False  # Home Assistant is shutting down
         self._listeners: list[Callable[[], None]] = []
         self._unsubs: list[CALLBACK_TYPE] = []
@@ -152,6 +161,9 @@ class VirtualRoomManager:
             await self._async_save()
         if not self.target:
             ir.async_delete_issue(self.hass, DOMAIN, f"virtual_stale_{self.entry_id}")
+        # The stored switch position counts, also if the switch entity itself is
+        # disabled in Home Assistant.
+        self.write_enabled = bool(self.target and self.enabled_stored)
         if self.rooms:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, self.rooms, self._on_change)
@@ -209,6 +221,8 @@ class VirtualRoomManager:
             return None
         registry = er.async_get(self.hass)
         target, reg_id = held["target"], held.get("registry_id")
+        if "missing" in held and self.hass.states.get(target) is not None:
+            return {k: v for k, v in held.items() if k != "missing"}
         if reg_id and (entity := registry.async_get(reg_id)):
             return held if entity.entity_id == target else {**held, "target": entity.entity_id}
         if (
@@ -217,8 +231,14 @@ class VirtualRoomManager:
             and self.hass.states.get(target) is None
             and registry.async_get(target) is None
         ):
-            # Neither loaded nor registered and no longer configured: nobody
-            # can write to it any more.
+            # Neither loaded nor registered and no longer configured.
+            if not reg_id:
+                now = dt_util.utcnow()
+                since = dt_util.parse_datetime(str(held.get("missing")))
+                if since is None:
+                    return {**held, "missing": now.isoformat()}
+                if now - since < GONE_AFTER:
+                    return held  # it may still be loaded
             _LOGGER.warning("%s no longer exists; its stop value cannot be written", target)
             return None
         return held
@@ -254,11 +274,12 @@ class VirtualRoomManager:
         async with self._lock:
             self._follow_targets()
             last_written = self.last_written
-            held = self.held
-            if held:
-                await self._async_stop()
+            # A value kept since an earlier stop is no news.
+            held = [h for h in self.held if "kept" not in h or self._stop_value_of(h) is not None]
+            ok = await self._async_stop() if held else True
             # Report the one that could not be released, if any.
-            active = next(iter(self.held or held), None)
+            left = [h for h in self.held if "kept" not in h]
+            active = next(iter((left if not ok else None) or held), None)
             stop_value = self._stop_value_of(active) if active else None
             target = active["target"] if active else self.target
             state = self.hass.states.get(target) if target else None
@@ -270,7 +291,7 @@ class VirtualRoomManager:
                 if last_written is not None or state is None
                 else state.state,
                 "stop_value": stop_value,
-                "stop_written": None if self.held else stop_value,
+                "stop_written": stop_value if ok else None,
             }
         return result
 
@@ -347,6 +368,8 @@ class VirtualRoomManager:
             self.last_written = None
             await self._async_save()
         await self._async_release_owed()
+        if self._stopping or not self.write_enabled:  # meanwhile
+            return await self._async_stop()
         issue_id = f"virtual_stale_{self.entry_id}"
         if self.value is None:
             ir.async_create_issue(
@@ -378,6 +401,8 @@ class VirtualRoomManager:
 
         low, high = number("min", -1e6), number("max", 1e6)
         step = max(number("step", 0.1), 0.1)
+        if step > convert(1.0) - convert(0.0) + 0.01:
+            return None  # too coarse: 22.4 would be written as 20 or 25
         value = round(round(convert(celsius) / step) * step, 2)
         value = min(high, max(low, value))
         # A range far away from room temperatures: this is no room sensor.
@@ -398,13 +423,17 @@ class VirtualRoomManager:
             if self.active is not None:
                 await self._async_stop()
             low, high = state.attributes.get("min"), state.attributes.get("max")
-            self._report_failure(target, celsius, f"{celsius} °C is outside {low} to {high}")
+            step = state.attributes.get("step")
+            self._report_failure(
+                target, celsius, f"{celsius} °C does not fit {low} to {high}, step {step}"
+            )
             return False
         if (
             self.last_written is not None
             and abs(self.last_written - value) < 0.05
             and self._holds(state, value)
         ):
+            self._clear_failure()  # e.g. it was unavailable for a moment
             return True
         if self.active is None:
             # Stored first: after a crash right after the write the stop value
@@ -412,8 +441,11 @@ class VirtualRoomManager:
             self.active = self._new_active()
             self.owed = [h for h in self.owed if h["target"] != target]
             await self._async_save()
-        elif self.active["stop_value"] != self.stop_value:
-            self.active = {**self.active, "stop_value": self.stop_value}
+        elif self.active["stop_value"] != self.stop_value or "kept" in self.active:
+            self.active = {
+                **{k: v for k, v in self.active.items() if k != "kept"},
+                "stop_value": self.stop_value,
+            }
             await self._async_save()
         if not await self._async_call(target, value):
             return False
@@ -433,18 +465,49 @@ class VirtualRoomManager:
 
     async def _async_stop(self) -> bool:
         """Release the controller (lock held); True if nothing is owed any more."""
-        self._follow_targets()
-        if self.active is not None:
-            target, stop_value = self.active["target"], self._stop_value_of(self.active)
-            if stop_value is not None:
-                if not await self._async_call(target, stop_value):
-                    return False  # still owed: the timer tries again
-                _LOGGER.info("Wrote stop value %s to %s", stop_value, target)
-            self.active = None
-            self.last_written = None
+        if self._follow_targets():
             await self._async_save()
-        self._clear_failure()
-        return await self._async_release_owed()
+        ok = True
+        if self.active is None:
+            self._clear_failure()
+        elif (stop_value := self._stop_value_of(self.active)) is None:
+            if "kept" not in self.active:
+                state = self.hass.states.get(self.active["target"])
+                kept = self.last_written if state is None else state.state
+                self.active = {**self.active, "kept": kept}
+                self.last_written = None
+                await self._async_save()
+            self._clear_failure()
+        elif self._changed_since(self.active):
+            # Somebody else has set another value since: nothing of ours is left.
+            self.active = None
+            await self._async_save()
+            self._clear_failure()
+        else:
+            target = self.active["target"]
+            late = target in self._late
+            ok = await self._async_call(target, stop_value)
+            if ok:  # otherwise still owed: the timer tries again
+                _LOGGER.info("Wrote stop value %s to %s", stop_value, target)
+                self.last_written = None
+                if late:
+                    # An earlier call may still arrive after it: once more later.
+                    self._late.discard(target)
+                else:
+                    self.active = None
+                    await self._async_save()
+        released = await self._async_release_owed()
+        return ok and released
+
+    def _changed_since(self, held: dict[str, Any]) -> bool:
+        """The target no longer shows the value kept since writing stopped."""
+        state = self.hass.states.get(held["target"])
+        if held.get("kept") is None or state is None:
+            return False
+        try:
+            return abs(float(state.state) - float(held["kept"])) > 0.05
+        except (TypeError, ValueError):
+            return False  # unavailable: decided once it is back
 
     async def _async_release_owed(self) -> bool:
         """Write the stop value to earlier targets (lock held)."""
@@ -460,7 +523,8 @@ class VirtualRoomManager:
             await self._async_save()
         if not left:
             self._clear_failure(old=True)
-        return not left
+        # One that is gone altogether is reported, but no fault of this call.
+        return all("missing" in held for held in left)
 
     @callback
     def _clear_failure(self, old: bool = False) -> None:
@@ -501,6 +565,7 @@ class VirtualRoomManager:
                     )
             except TimeoutError:
                 error = f"no answer within {WRITE_TIMEOUT} s"
+                self._late.add(target)
             except Exception as err:  # any failure must become visible to the user
                 error = str(err)
         if error is not None:

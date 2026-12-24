@@ -8,7 +8,13 @@ from datetime import datetime, timedelta
 from .building import BuildingResult, analyse_building
 from .curve_fit import MeasuredCurve, analyse_curve
 from .curves import CurveModel
-from .data import MIN_HEATING_FLOW, HourRecord, aggregate_days, exclusion_reason
+from .data import (
+    MIN_HEATING_FLOW,
+    HourRecord,
+    aggregate_days,
+    drop_outdoor_faults,
+    exclusion_reason,
+)
 from .efficiency import EfficiencyResult, analyse_efficiency
 from .recommendation import WAIT_DAYS, Recommendation, recommend
 from .rooms import (
@@ -71,7 +77,8 @@ class AnalysisResult:
     settle_until: datetime | None = None
     efficiency: EfficiencyResult | None = None
     # What still blocks a recommendation although hours are collected:
-    # "curve" (flow data), "rooms" (night hours per room) or None.
+    # "curve" (flow data), "rooms" (night hours per room), "no_rooms" (no room
+    # can ever be judged: all have extra heat, weight 0 or implausible values).
     blocker: str | None = None
     night_range: tuple[float, float] | None = None  # outdoor range of usable nights
     ignored_rooms: list[str] = field(default_factory=list)
@@ -119,6 +126,7 @@ def run_analysis(
     settling time) when there is enough of it.
     """
     notes: list[str] = []
+    drop_outdoor_faults(hours)
     days = aggregate_days(hours)
     building = analyse_building(days, config.heat_source, config.fuel_efficiency)
     efficiency = analyse_efficiency(days, hours, config.heat_source, config.emitter)
@@ -176,6 +184,7 @@ def run_analysis(
         # Do not stack a second step on a change that is only hours old.
         rec = Recommendation(status="observing", reasons=["pending_change"])
     rec.cost_source = "own" if efficiency.cost_per_k else "rule"
+    ignored = ignored_rooms(used, config, {r.config.room_id for r in rooms})
     blocker = None
     if rec.status == "insufficient_data":
         usable_rooms = [
@@ -184,6 +193,9 @@ def run_analysis(
             if not r.config.extra_heat and r.config.weight > 0 and r.quality != "poor"
         ]
         blocker = "rooms" if data_ok and not usable_rooms else "curve" if not data_ok else None
+        judged = {c.room_id for c in config.rooms if not c.extra_heat and c.weight > 0}
+        if blocker == "rooms" and judged <= set(ignored):
+            blocker = "no_rooms"
     night_range = (
         (round(min(r.x_min for r in rooms), 1), round(max(r.x_max for r in rooms), 1))
         if rooms
@@ -210,6 +222,6 @@ def run_analysis(
         efficiency=efficiency,
         sunny_days=len(sunny_days(used)),
         blocker=blocker,
-        ignored_rooms=ignored_rooms(used, config, {r.config.room_id for r in rooms}),
+        ignored_rooms=ignored,
         night_range=night_range,
     )

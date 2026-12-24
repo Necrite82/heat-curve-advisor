@@ -14,6 +14,8 @@ const TXT = {
     adviceSub: "Der Assistent schlägt vor, an der Heizung ändert er nichts.",
     auto: "Automatik – schreibt die Raumtemperatur selbst",
     autoSub: "Der virtuelle Raumfühler wird alle 5 Minuten an die Regelung gesendet. Abschalten jederzeit über den Schalter.",
+    autoPause: "Automatik pausiert – zu wenige Raumwerte",
+    autoPauseSub: "Weniger als zwei gewählte Räume melden gerade einen plausiblen Wert. Bis dahin wird keine Raumtemperatur geschrieben.",
     autoOff: "Automatik eingerichtet, aber ausgeschaltet",
     autoOffSub: "Es wird nichts geschrieben, bis du den Schalter wieder einschaltest.",
     learning: "Lernphase",
@@ -26,8 +28,9 @@ const TXT = {
     learnSince: "seit {d}",
     hoursOf: "{h} von {n} Stunden",
     learnHint: "Nach einer Änderung wartet der Assistent, bis genug Stunden mit der neuen Einstellung vorliegen. Kalte Nächte helfen.",
+    waitRooms: "Kein Raum lässt sich auswerten", waitCurve: "Heizkurve noch zu ungenau",
     waitTitle: "Stunden gesammelt – es fehlen noch passende Nächte",
-    blocked: { rooms: "Für die Räume braucht es mindestens 24 Nachtstunden je Raum (die Nachtzeit steht in den Einstellungen). Die bisherigen Nächte lagen bei {a} bis {b} °C. Die erste Empfehlung kommt, sobald genug Nächte da sind.", curve: "Die gemessene Heizkurve ist noch zu ungenau (zu wenige oder zu ähnliche Heizstunden). Die erste Empfehlung kommt nach weiteren Heizstunden." },
+    blocked: { rooms: "Für die Räume braucht es mindestens 24 Nachtstunden je Raum (die Nachtzeit steht in den Einstellungen).{r} Die erste Empfehlung kommt, sobald genug Nächte da sind.", range: " Die bisherigen Nächte lagen bei {a} bis {b} °C.", no_rooms: "Kein Raum lässt sich auswerten: Alle gewählten Fühler sind zu warm (Ofen, Sonne, Fühler am Gerät?), unbeheizt oder ohne Gewicht. Bitte die Räume in den Einstellungen prüfen.", curve: "Die gemessene Heizkurve ist noch zu ungenau (zu wenige oder zu ähnliche Heizstunden). Die erste Empfehlung kommt nach weiteren Heizstunden." },
     sure: "Schon sicher: Dein Haus verliert {h} kW je Grad Unterschied, bei −10 °C brauchst du etwa {l} kW.",
     rec: "Empfehlung",
     ok: "Kurve passt",
@@ -55,6 +58,7 @@ const TXT = {
     steeper: "Kurve steiler stellen",
     flatter: "Kurve flacher stellen",
     tooCold: "Die Räume sind im Mittel zu kühl.",
+    mixed: "Bei einem Teil der Außentemperaturen sind die Räume zu kühl, bei einem anderen zu warm.",
     tooWarm: "Die Räume sind im Mittel wärmer als nötig – hier lässt sich sparen.",
     stays: "bleibt",
     atCold: "Vorlauf bei −10 °C", atWarm: "bei +5 °C", costs: "Heizkosten",
@@ -62,16 +66,18 @@ const TXT = {
     reasons: {
       too_cold: "Die Räume liegen unter deinen Wunschtemperaturen.",
       too_warm: "Die Räume liegen über deinen Wunschtemperaturen.",
+      mixed: "Bei Kälte und bei mildem Wetter weichen die Räume in verschiedene Richtungen ab – das ändert die Neigung.",
       step_limited: "Die Änderung ist auf einen sicheren Schritt begrenzt.",
       max_flow: "Begrenzt: Mehr lässt der max. Vorlauf bei −10 °C nicht zu.",
       extrapolated: "Für sehr kalte Tage hochgerechnet – nach Frostnächten genauer.",
       outdoor_range_small: "Bisher nur Nächte mit ähnlicher Außentemperatur – deshalb nur parallel verschieben. Ob die Kurve steiler oder flacher muss, zeigt sich nach kälteren Nächten.",
       distribution: "Räume weichen in beide Richtungen ab – siehe „Verteilung prüfen“.",
-      below_step: "Die nötige Änderung ist kleiner als ein Einstellschritt.",
+      below_step: "Kein einzelner Einstellschritt bringt die Räume spürbar näher ans Ziel.",
     },
     done: "Erledigt – ich habe es eingestellt",
     show: "Im Diagramm zeigen",
     pressed: "Gemerkt. Die Beobachtung beginnt.",
+    adminOnly: "Die Kurvenwerte sind von Hand eingetragen. Bestätigen kann das nur ein Administrator.",
     outdated: "Die Empfehlung hat sich inzwischen geändert. Bitte die neuen Werte ansehen.",
     typedHint: "Eingetippte Kurvenwerte übernimmt die Seite dabei in die Einstellungen. Hast du etwas anderes eingestellt, trage es dort selbst ein.",
     paramLimit: "Regler am Anschlag",
@@ -96,7 +102,7 @@ const TXT = {
     rooms: "Räume in kalten Nächten",
     legCool: "kühler als gewünscht", legComfort: "Wohlfühlbereich (±0,5 K um deinen Wunsch)", legWarm: "wärmer als gewünscht",
     wish: "Wunsch {s} °C", bottleneck: "Engpass", extraHeat: "Fremdwärme", noData: "noch keine Auswertung",
-    house: "Dein Haus",
+    house: "Dein Haus", houseRough: "Noch grob: Die Werte werden mit mehr kalten Tagen genauer.", houseEst: "Aus dem Energieverbrauch geschätzt, nicht mit einem Wärmemengenzähler gemessen.", entry: "Heizkreis", progress: "Fortschritt",
     heatLoss: "Wärmeverlust je Grad Unterschied", limit: "Heizgrenze – darüber braucht das Haus keine Heizung",
     load: "Heizlast bei {t} °C",
     params: { design: "Auslegung", footpoint: "Fußpunkt", offset: "Anhebung", slope: "Neigung", level: "Niveau", curve: "Heizkurve", room_set: "Raumsoll", vl_cold: "Vorlauf kalt", vl_warm: "Vorlauf warm" },
@@ -121,6 +127,8 @@ const TXT = {
     adviceSub: "The advisor suggests; it never changes your heating.",
     auto: "Automatic – writes the room temperature itself",
     autoSub: "The virtual room temperature is sent to the controller every 5 minutes. Switch it off at any time.",
+    autoPause: "Automatic paused – too few room values",
+    autoPauseSub: "Fewer than two selected rooms report a plausible value right now. No room temperature is written until they do.",
     autoOff: "Automatic set up, but switched off",
     autoOffSub: "Nothing is written until you switch it on again.",
     learning: "Learning",
@@ -133,8 +141,9 @@ const TXT = {
     learnSince: "since {d}",
     hoursOf: "{h} of {n} hours",
     learnHint: "After a change the advisor waits until there are enough hours with the new setting. Cold nights help.",
+    waitRooms: "No room can be analysed", waitCurve: "Heating curve not precise enough yet",
     waitTitle: "Hours collected – suitable nights still missing",
-    blocked: { rooms: "The rooms need at least 24 night hours each (the night is defined in the settings). So far the nights were at {a} to {b} °C. The first recommendation follows once there are enough nights.", curve: "The measured heating curve is not precise enough yet (too few or too similar heating hours). The first recommendation follows after more heating hours." },
+    blocked: { rooms: "The rooms need at least 24 night hours each (the night is defined in the settings).{r} The first recommendation follows once there are enough nights.", range: " So far the nights were at {a} to {b} °C.", no_rooms: "No room can be analysed: all selected sensors are too warm (stove, sun, sensor on a device?), unheated or without weight. Please check the rooms in the settings.", curve: "The measured heating curve is not precise enough yet (too few or too similar heating hours). The first recommendation follows after more heating hours." },
     sure: "Already clear: your house loses {h} kW per degree of difference; at −10 °C you need about {l} kW.",
     rec: "Recommendation",
     ok: "The curve fits",
@@ -160,6 +169,7 @@ const TXT = {
     tooWarmData: "too warm to be analysed (stove, sun, sensor?)",
     parallel: "Shift the curve", steeper: "Make the curve steeper", flatter: "Make the curve flatter",
     tooCold: "On average the rooms are too cool.",
+    mixed: "The rooms are too cool at some outdoor temperatures and too warm at others.",
     tooWarm: "On average the rooms are warmer than needed – you can save here.",
     stays: "stays",
     atCold: "Flow at −10 °C", atWarm: "at +5 °C", costs: "Heating costs",
@@ -167,16 +177,18 @@ const TXT = {
     reasons: {
       too_cold: "The rooms are below your desired temperatures.",
       too_warm: "The rooms are above your desired temperatures.",
+      mixed: "In cold and in mild weather the rooms are off in different directions – that calls for another slope.",
       step_limited: "The change is limited to one safe step.",
       max_flow: "Limited: the maximum flow temperature allows no more at −10 °C.",
       extrapolated: "Estimated for very cold days – more precise after frosty nights.",
       outdoor_range_small: "So far only nights at similar outdoor temperatures – therefore a parallel shift only. Whether the curve needs to be steeper or flatter shows after colder nights.",
       distribution: "Rooms differ in both directions – see “Check the distribution”.",
-      below_step: "The change needed is smaller than one setting step.",
+      below_step: "No single setting step brings the rooms noticeably closer to the target.",
     },
     done: "Done – I changed it",
     show: "Show in the chart",
     pressed: "Noted. Observation starts now.",
+    adminOnly: "The curve values were typed in. Only an administrator can confirm the change.",
     outdated: "The recommendation has changed in the meantime. Please look at the new values.",
     typedHint: "Curve values you typed in are taken over into the settings. If you set something else, enter it there yourself.",
     paramLimit: "Controller at its limit",
@@ -201,7 +213,7 @@ const TXT = {
     rooms: "Rooms on cold nights",
     legCool: "cooler than wanted", legComfort: "comfort range (±0.5 K around your target)", legWarm: "warmer than wanted",
     wish: "Target {s} °C", bottleneck: "Bottleneck", extraHeat: "Extra heat", noData: "not analysed yet",
-    house: "Your house",
+    house: "Your house", houseRough: "Still rough: more cold days make these values more precise.", houseEst: "Estimated from the energy consumption, not measured with a heat meter.", entry: "Heating circuit", progress: "Progress",
     heatLoss: "Heat loss per degree of difference", limit: "Heating limit – above it the house needs no heating",
     load: "Heat load at {t} °C",
     params: { design: "Design temp.", footpoint: "Foot point", offset: "Offset", slope: "Slope", level: "Level", curve: "Curve", room_set: "Room set", vl_cold: "Flow cold", vl_warm: "Flow warm" },
@@ -245,6 +257,7 @@ const binned = (pts) => {
 const COMFORT = 0.5;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const errText = (e) => String(e?.message || e?.error?.message || e?.code || e);
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
 
 const CSS = `
@@ -352,24 +365,29 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   async _load(background = false) {
     let data;
     try { data = await this._hass.callWS({ type: "heat_curve_advisor/data" }); }
-    catch (e) { data = { entries: [], error: String(e?.message || e) }; }
+    catch (e) { data = { entries: [], error: errText(e) }; }
     const shown = this.e;
     const now = data.entries.find((y) => y.entry_id === shown?.entry_id);
     // Connection lost or entry reloading: keep what is shown and try again soon.
     clearTimeout(this._retry);
     if (now || !shown) this._seenAt = Date.now();
     const away = !!(data.error || data.not_loaded);
-    if (away && (!shown || !now)) this._retry = setTimeout(() => this._load(true), 4000);
+    if (this.isConnected && away && (!shown || !now)) this._retry = setTimeout(() => this._load(true), 4000);
     if (shown && !now && away && (background || Date.now() - (this._seenAt || 0) < 60000)) return;
+    const root = this.shadowRoot, focus = background ? root.activeElement?.id : "";
+    const open = background && !!root.querySelector("#rec details")?.open;
     this._data = data;
     if (!this.e) this._view = null;
-    if (background && this._tab === "settings" && this._view) return;
+    if (background && this._tab === "settings" && this._view) { this._view.setStatus(this.e.mode); return; }
     // Values being tried out stay, unless the curve itself has changed.
     if (!background || JSON.stringify(now?.curve?.params) !== JSON.stringify(shown?.curve?.params)) this._what = null;
     if (!background) this._id = this.e?.entry_id ?? null;
     if (this.e?.recommendation?.status === "observing" || Date.now() - (this._msgAt || 0) > 60000) this._msg = "";
     this._sig = null;
     this._render();
+    const det = root.querySelector("#rec details");
+    if (det && open) det.open = true;
+    if (focus) root.getElementById(focus)?.focus({ preventScroll: true });
   }
   // Leaving the settings form: ask before edits are lost.
   _leave() { return !(this._tab === "settings" && this._view?.dirty) || window.confirm(this.t.discardAsk); }
@@ -389,7 +407,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   _render() {
     const t = this.t, e = this.e;
     const entries = this._data?.entries || [];
-    const sel = entries.length > 1 ? `<select id="pick">${entries.map((x) => `<option value="${esc(x.entry_id)}" ${x === e ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>` : "";
+    const sel = entries.length > 1 ? `<select id="pick" aria-label="${esc(t.entry)}">${entries.map((x) => `<option value="${esc(x.entry_id)}" ${x === e ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>` : "";
     const admin = !!this._hass.user?.is_admin;
     if (!admin) this._tab = "overview";
     const tabs = admin && e ? `<div class="tabs" role="tablist"><button role="tab" id="tabO" aria-selected="${this._tab === "overview"}">${esc(t.tabOverview)}</button><button role="tab" id="tabS" aria-selected="${this._tab === "settings"}">${esc(t.tabSettings)}</button></div>` : "";
@@ -414,7 +432,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       const view = new HcaSettings(this.shadowRoot.getElementById("sx"), this._hass, e.entry_id, () => this._load(true));
       this._view = view;
       view.status = e.mode;
-      view.load().catch((err) => { this.shadowRoot.getElementById("sx").textContent = String(err?.message || err); });
+      view.load().catch((err) => { this.shadowRoot.getElementById("sx").textContent = errText(err); });
       return;
     }
     this._view = null;
@@ -435,7 +453,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
 
   _mode(e) {
     const t = this.t, m = e.mode;
-    const [cls, a, b] = !m.write_configured ? ["", t.advice, t.adviceSub] : m.writing ? ["auto", t.auto, t.autoSub] : ["off", t.autoOff, t.autoOffSub];
+    const [cls, a, b] = !m.write_configured ? ["", t.advice, t.adviceSub] : m.writing && m.virtual_value == null ? ["off", t.autoPause, t.autoPauseSub] : m.writing ? ["auto", t.auto, t.autoSub] : ["off", t.autoOff, t.autoOffSub];
     return `<div class="mode ${cls}"><i class="dot"></i><div><b>${esc(a)}</b><span>${esc(b)}</span></div></div>`;
   }
 
@@ -461,18 +479,18 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       const days = Math.round(settleH / 24) || 2;
       const seg = (cls, share, part) => `<div class="seg ${cls}" style="flex:${share}"><i style="width:${part}%"></i></div>`;
       const since = p.last_change || p.data_from;
-      const title = inSettle ? t.settleTitle : waiting ? t.waitTitle : `${t.learnTitle} ${since ? fill(t.learnSince, { d: fmt(since) }) : ""}`;
+      const title = inSettle ? t.settleTitle : waiting ? ({ no_rooms: t.waitRooms, curve: t.waitCurve }[p.blocker] || t.waitTitle) : `${t.learnTitle} ${since ? fill(t.learnSince, { d: fmt(since) }) : ""}`;
       const nr = p.night_range || [];
-      const waitText = waiting ? fill(t.blocked[p.blocker] || "", { a: this.num(nr[0]), b: this.num(nr[1]) }) : "";
+      const waitText = waiting ? fill(t.blocked[p.blocker] || "", { r: nr.length ? fill(t.blocked.range, { a: this.num(nr[0]), b: this.num(nr[1]) }) : "" }) : "";
       return `<span class="tag wait">${esc(t.learning)}</span><h2>${esc(title)}</h2>
-        <div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span class="pct">${pct} %</span>
+        <div class="prog" role="progressbar" aria-label="${esc(t.progress)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span class="pct">${pct} %</span>
           <div class="track">${settleH ? seg("a", settleH, pSettle) : ""}${seg("b", p.needed, pCollect)}</div>
           ${settleH ? `<div class="phase"><span class="k"><i class="sw" style="background:var(--amber)"></i>${esc(fill(t.phaseSettle, { d: fmt(s1) }))}</span><b>${pSettle} %</b></div>` : ""}
           <div class="phase"><span class="k"><i class="sw" style="background:var(--cool)"></i>${esc(fill(t.phaseCollect, { h: collected, n: p.needed }))}</span><b>${pCollect} %</b></div>
         </div>
         <p class="mute">${esc(waiting ? waitText : fill(t.eta, { d: fmt(etaMs) }))}</p>
         <details><summary>${esc(t.why)}</summary><p>${esc(settleH ? fill(t.settleHint, { n: days, h: p.needed }) : t.learnHint)}</p></details>
-        ${b ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
+        ${["good", "fair"].includes(b?.quality) && !b.estimated ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
     }
     const dist = this._dist(r) + (r.reasons?.includes("curve_mismatch") ? `<p class="mute">${esc(t.mismatch)}</p>` : "");
     const uneven = !!(r.cool_rooms?.length || r.warm_rooms?.length);
@@ -489,15 +507,16 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       return `<span class="k">${esc(pname(k))}</span><span class="v">${n != null ? `<s>${this.num(o, d)}</s>${this.num(n, d)}` : `${this.num(e.curve.params[k], d)} <span class="mute">(${esc(t.stays)})</span>`}</span>`;
     }).join("");
     const sign = (v) => (v > 0 ? "+" : "") + this.num(v, 1);
+    const typed = (e.curve.typed || []).some((k) => k in (r.params_new || {}));
     return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t[r.kind] || t.rec)}</h2>
-      <p>${esc(r.reasons?.includes("too_warm") ? t.tooWarm : t.tooCold)}</p>
+      <p>${esc({ too_warm: t.tooWarm, too_cold: t.tooCold, mixed: t.mixed }[r.reasons?.[0]] || "")}</p>
       ${rows ? `<div class="set">${rows}</div>` : ""}
       <div class="effects"><div class="pill">${esc(t.atCold)}<b>${sign(r.d_cold)} K</b></div><div class="pill">${esc(t.atWarm)}<b>${sign(r.d_warm)} K</b></div><div class="pill">${esc(t.costs)}<b>≈ ${sign(r.cost_pct)} %</b>${this._eurPerDay(e, r.cost_pct) != null ? `<span>${esc(fill(t.perMonth, { m: this._eur(this._eurPerDay(e, r.cost_pct) * 30) }))}</span>` : ""}</div></div>
       <p class="mute">${esc(this._costNote(e))}</p>
       ${dist}
       <details><summary>${esc(t.why)}</summary><ul>${(r.reasons || []).map((x) => t.reasons[x]).filter(Boolean).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>
-      <button class="btn" id="done">${esc(t.done)}</button>${rows ? `<button class="btn ghost" id="show">${esc(t.show)}</button>` : ""}
-      ${(e.curve.typed || []).some((k) => k in (r.params_new || {})) ? `<p class="mute">${esc(t.typedHint)}</p>` : ""}
+      ${typed && !this._hass.user?.is_admin ? `<p class="mute">${esc(t.adminOnly)}</p>` : `<button class="btn" id="done">${esc(t.done)}</button>`}${rows ? `<button class="btn ghost" id="show">${esc(t.show)}</button>` : ""}
+      ${typed && this._hass.user?.is_admin ? `<p class="mute">${esc(t.typedHint)}</p>` : ""}
       <div class="toast" id="toast" ${this._msg ? "" : "hidden"}>${esc(this._msg)}</div>`;
   }
 
@@ -515,7 +534,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   _eff(e) {
     const t = this.t, f = e.efficiency;
     const sun = e.sun?.configured && e.sun.days ? `<p class="mute">${esc(fill(t.sunNote, { n: e.sun.days }))}</p>` : "";
-    if (!f || (f.cop_at_0 == null && f.cop_period == null && f.spread == null && f.starts_per_day == null && f.seasonal_efficiency == null && f.return_median == null)) return `<h3>${esc(t.eff)}</h3><p class="mute">${esc(t.effNone)}</p>${sun}`;
+    if (!f || (f.cop_at_0 == null && f.cop_period == null && f.spread == null && f.starts_per_day == null && f.seasonal_efficiency == null && f.return_median == null && f.dhw_share == null)) return `<h3>${esc(t.eff)}</h3><p class="mute">${esc(t.effNone)}</p>${sun}`;
     const band = f.spread_low == null ? "" : f.spread_high == null ? `≥ ${this.num(f.spread_low, 0)}` : `${this.num(f.spread_low, 0)}–${this.num(f.spread_high, 0)}`;
     const sp = f.spread == null || f.spread_low == null ? null : fill(f.spread < f.spread_low ? t.spreadLow : f.spread_high != null && f.spread > f.spread_high ? t.spreadHigh : t.spreadOk, { b: band });
     const figs = [
@@ -551,8 +570,8 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       g += `<path d="M${X(r0)},${Y(a + b * r0)}L${X(r1)},${Y(a + b * r1)}" stroke="var(--ok)" stroke-width="3" stroke-linecap="round"/>`;
       const out = this.state(e.entities.outdoor);
       if (out != null && out >= x0 && out <= x1) {
-        const c = a + b * out;
-        g += `<circle cx="${X(out)}" cy="${Y(c)}" r="7" fill="var(--warm)" stroke="var(--card)" stroke-width="3"/><text x="${X(out) + 10}" y="${Y(c) - 8}">${esc(this.t.here)} ≈ ${this.num(c, 1)}</text>`;
+        const c = Math.max(y0, Math.min(y1, a + b * out));
+        g += `<circle cx="${X(out)}" cy="${Y(c)}" r="7" fill="var(--warm)" stroke="var(--card)" stroke-width="3"/><text x="${X(out) + 10}" y="${Y(c) - 8}">${esc(this.t.here)} ≈ ${this.num(a + b * out, 1)}</text>`;
       }
     }
     s.innerHTML = g;
@@ -573,7 +592,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       </section></div>
       <h3>${esc(t.rooms)}</h3><div class="rooms" id="rooms"></div><p class="mute legend-r"><i style="background:linear-gradient(90deg,#cfe6fb,var(--cool))"></i>${esc(t.legCool)} <i style="background:var(--comfort)"></i>${esc(t.legComfort)} <i style="background:linear-gradient(90deg,#fde3b4,var(--hot))"></i>${esc(t.legWarm)}</p>
       <h3>${esc(t.kosten)}</h3><div class="figs" id="costs"></div><p class="mute" id="costsNote"></p>
-      ${figs.length ? `<h3>${esc(t.house)}</h3><div class="figs">${figs.map(([v, l]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>` : ""}
+      ${figs.length ? `<h3>${esc(t.house)}</h3><div class="figs">${figs.map(([v, l]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span></div>`).join("")}</div>${b.estimated || !["good", "fair"].includes(b.quality) ? `<p class="mute">${esc([b.quality === "poor" ? t.houseRough : "", b.estimated ? t.houseEst : ""].filter(Boolean).join(" "))}</p>` : ""}` : ""}
       ${this._eff(e)}`;
   }
 
@@ -585,7 +604,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       try {
         const res = await this._hass.callWS({ type: "heat_curve_advisor/applied", entry_id: e.entry_id, params: e.recommendation.params_new || {} });
         this._msg = res.applied ? this.t.pressed : this.t.outdated;
-      } catch (err) { this._msg = String(err?.message || err); }
+      } catch (err) { this._msg = errText(err); }
       this._msgAt = Date.now();
       const toast = r.getElementById("toast");
       if (toast) { toast.textContent = this._msg; toast.hidden = false; }
@@ -617,7 +636,8 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       if (setValues && el) el.value = this._what[f.key];
       if (o) o.textContent = this.num(this._what[f.key], f.step < 1 ? 2 : 0);
     }
-    const fn = MODELS[e.curve.model], w = r.getElementById("whatT");
+    const raw = MODELS[e.curve.model], top = e.curve.max_flow || Infinity;
+    const fn = raw && ((x, p) => Math.min(top, raw(x, p))), w = r.getElementById("whatT");
     if (fn && w) {
       const p0 = e.curve.params, p1 = this._what;
       const dc = fn(-10, p1) - fn(-10, p0), dw = fn(5, p1) - fn(5, p0), avg = (dc + dw) / 2;
@@ -641,7 +661,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const tiles = [];
     if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null && c.power_costs !== false ? fill(t.nowSub, { p: this.money(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) + (share < 0.995 ? t.gridRest : "") : "") : ""]);
     const h = c.today_heating, w = c.today_dhw;
-    if (h != null || w != null) tiles.push([`${this.num((h || 0) + (w || 0), 1)} ${unit}`, t.today, fill(t.heatDhw, { h: this.num(h ?? 0, 1), w: this.num(w ?? 0, 1) })]);
+    if (h != null || w != null) tiles.push([`${this.num((h || 0) + (w || 0), 1)} ${unit}`, t.today, h == null || w == null ? "" : fill(t.heatDhw, { h: this.num(h, 1), w: this.num(w, 1) })]);
     if (c.configured) {
       const until = c.today_until ? new Date(c.today_until).toLocaleTimeString(this._hass.language, { hour: "2-digit", minute: "2-digit" }) : null;
       const fixed = c.fixed_month ? fill(t.fixedPerDay, { f: this.money(c.fixed_month / 30.4, 2) }) : "";
@@ -690,7 +710,9 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     if (!s) return;
     const t = this.t, W = s.clientWidth, H = s.clientHeight;
     if (!W || !H) return;
-    const m = { l: 44, r: 14, t: 14, b: 34 }, x0 = -20, x1 = 20, y0 = 20, y1 = 75;
+    const m = { l: 44, r: 14, t: 14, b: 34 }, x1 = 20, y0 = 20, y1 = 75;
+    const temps = [...(e.curve.points || []), ...(e.curve.points_before || [])].map((p) => p[0]);
+    const x0 = Math.max(-40, Math.floor(Math.min(-20, e.curve.design_outdoor ?? -20, ...temps) / 5) * 5);
     const X = (v) => m.l + (v - x0) / (x1 - x0) * (W - m.l - m.r), Y = (v) => H - m.b - (Math.max(y0, Math.min(y1, v)) - y0) / (y1 - y0) * (H - m.t - m.b);
     const fn = MODELS[e.curve.model], max = e.curve.max_flow || 75;
     const path = (p, c, w, dash) => { let q = ""; for (let v = x0; v <= x1; v += 1) q += (q ? "L" : "M") + X(v).toFixed(1) + "," + Y(Math.min(max, fn(v, p))).toFixed(1); return `<path d="${q}" fill="none" stroke="${c}" stroke-width="${w}" ${dash ? 'stroke-dasharray="7 6"' : ""} stroke-linecap="round"/>`; };
@@ -711,7 +733,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     }
     const out = this.state(e.entities.outdoor), flow = this.state(e.entities.flow_target);
     if (out != null && flow != null) g += `<circle cx="${X(out)}" cy="${Y(flow)}" r="8" fill="var(--warm)" stroke="var(--card)" stroke-width="3"/>`;
-    g += `<text x="${X(-19)}" y="${Y(73)}">${esc(t.cold)}</text><text x="${X(19)}" y="${Y(73)}" text-anchor="end">${esc(t.mild)}</text>`;
+    g += `<text x="${X(x0 + 1)}" y="${Y(73)}">${esc(t.cold)}</text><text x="${X(19)}" y="${Y(73)}" text-anchor="end">${esc(t.mild)}</text>`;
     s.innerHTML = g;
   }
 }

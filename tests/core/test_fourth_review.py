@@ -114,8 +114,9 @@ def test_measured_flow_decides_about_the_maximum():
     assert recommend(rooms, -1.0, model, 55, measured=None).status == "change"
     hot = _measured(model.vl(0) + 5.0, (model.vl(-10) - model.vl(10)) / -20)
     rec = recommend(rooms, -1.0, model, 55, measured=hot)
-    assert rec.status == "flow_limit"
-    assert "curve_mismatch" in rec.reasons
+    # At most the mild end may be raised.
+    assert rec.d_cold <= 0.25
+    assert "max_flow" in rec.reasons and "curve_mismatch" in rec.reasons
 
 
 def test_points_curve_is_shifted_as_a_whole():
