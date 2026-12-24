@@ -34,6 +34,9 @@ class AnalysisConfig:
     cost_per_k: float | None = None  # None: rule of thumb of the heat source
     heat_source: str = "air_hp"
     fuel_efficiency: float | None = None  # None: rule of thumb of the heat source
+    # The curve is currently set differently from `model` (the last lasting
+    # values): just changed, or a temporary override.
+    pending_change: bool = False
 
 
 @dataclass
@@ -147,6 +150,9 @@ def run_analysis(
         data_ok,
         collecting,
     )
+    if config.pending_change and rec.status == "change":
+        # Do not stack a second step on a change that is only hours old.
+        rec = Recommendation(status="observing", reasons=["pending_change"])
     rec.cost_source = "own" if efficiency.cost_per_k else "rule"
     blocker = None
     if rec.status == "insufficient_data":

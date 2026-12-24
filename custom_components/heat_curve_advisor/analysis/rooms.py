@@ -66,6 +66,9 @@ class RoomResult:
         return max(t_out, self.x_min - MAX_EXTRAPOLATION)
 
 
+MIN_SUN_HOURS = 5
+
+
 def is_night(hour: int, start: int, end: int) -> bool:
     """True if `hour` is inside [start, end) wrapping over midnight."""
     if start <= end:
@@ -79,7 +82,8 @@ def sunny_days(hours: list[HourRecord]) -> set[date]:
     for rec in hours:
         if rec.sun is not None:
             sums.setdefault(rec.local_date, []).append(max(0.0, rec.sun))
-    totals = {d: sum(v) for d, v in sums.items() if len(v) >= 12}
+    # A PV sensor often reports only while the sun is up (8 h in winter).
+    totals = {d: sum(v) for d, v in sums.items() if len(v) >= MIN_SUN_HOURS}
     if len(totals) < 5:
         return set()
     ranked = sorted(totals.values())

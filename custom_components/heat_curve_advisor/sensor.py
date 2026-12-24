@@ -201,7 +201,14 @@ SENSORS: tuple[HeatCurveSensorDescription, ...] = (
     HeatCurveSensorDescription(
         key="recommendation",
         device_class=SensorDeviceClass.ENUM,
-        options=["ok", "change", "room_level", "observing", "insufficient_data"],
+        options=[
+            "ok",
+            "change",
+            "room_level",
+            "flow_limit",
+            "observing",
+            "insufficient_data",
+        ],
         value_fn=lambda r: r.recommendation.status,
         attrs_fn=_rec_attrs,
     ),
@@ -299,7 +306,7 @@ async def async_setup_entry(
     entities.append(BaselineSensor(coordinator))
     entities.append(CostTodaySensor(coordinator))
     entities.append(EnergyTodaySensor(coordinator))
-    if coordinator.virtual is not None:
+    if coordinator.virtual is not None and coordinator.virtual.rooms:
         entities.append(VirtualRoomSensor(coordinator))
     async_add_entities(entities)
 
@@ -344,12 +351,11 @@ class VirtualRoomSensor(HeatCurveEntity, SensorEntity):
     async def async_added_to_hass(self) -> None:
         """Follow the manager."""
         await super().async_added_to_hass()
-        self._manager.add_listener(self._handle_virtual)
+        self.async_on_remove(self._manager.add_listener(self._handle_virtual))
 
     @callback
     def _handle_virtual(self) -> None:
-        if self.hass is not None:
-            self.async_write_ha_state()
+        self.async_write_ha_state()
 
     @property
     def native_value(self) -> float | None:

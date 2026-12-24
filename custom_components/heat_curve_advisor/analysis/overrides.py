@@ -24,15 +24,30 @@ def _hours(start: datetime, end: datetime) -> set[float]:
     return out
 
 
-def analyse_param_history(
+def lasting_value(
     changes: Iterable[tuple[datetime, float | None]],
     start: datetime,
     end: datetime,
     min_stable: timedelta = MIN_STABLE,
-) -> tuple[list[datetime], set[float]]:
-    """Return (times of lasting changes, hour timestamps of temporary values)."""
+) -> float | None:
+    """The most recent value that lasted at least `min_stable` (None: no such value).
+
+    Recommendations are based on it: the collected data belongs to this value,
+    not to one that was set an hour ago.
+    """
+    last: float | None = None
+    for run_start, run_end, value in _runs(changes, start, end):
+        if run_end - run_start >= min_stable:
+            last = value
+    return last
+
+
+def _runs(
+    changes: Iterable[tuple[datetime, float | None]], start: datetime, end: datetime
+) -> list[list]:
+    """Periods of one value: [start, end, value]."""
     points = sorted((t, round(v, 3)) for t, v in changes if v is not None)
-    runs: list[list] = []  # [start, end, value]
+    runs: list[list] = []
     for t, v in points:
         t = max(t, start)
         if runs and runs[-1][2] == v:
@@ -40,15 +55,25 @@ def analyse_param_history(
         if runs:
             runs[-1][1] = t
         runs.append([t, end, v])
+    return runs
+
+
+def analyse_param_history(
+    changes: Iterable[tuple[datetime, float | None]],
+    start: datetime,
+    end: datetime,
+    min_stable: timedelta = MIN_STABLE,
+) -> tuple[list[datetime], set[float]]:
+    """Return (times of lasting changes, hour timestamps of temporary values)."""
     stable_changes: list[datetime] = []
     temporary: set[float] = set()
     previous: float | None = None
-    for run_start, run_end, value in runs:
+    for run_start, run_end, value in _runs(changes, start, end):
         if run_end - run_start >= min_stable:
             if previous is not None and value != previous:
                 stable_changes.append(run_start)
             previous = value
-        elif previous is not None:
+        elif previous is not None and value != previous:
             # Short deviation from the lasting value (or a value that has not
             # lasted long enough yet): keep it out of the analysis.
             temporary |= _hours(run_start, run_end)

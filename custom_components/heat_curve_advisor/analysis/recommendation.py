@@ -26,7 +26,7 @@ MIN_SPAN_FOR_SLOPE = 5.0
 class Recommendation:
     """What to do with the heating curve, and why."""
 
-    status: str  # ok | change | room_level | observing | insufficient_data
+    status: str  # ok | change | room_level | flow_limit | observing | insufficient_data
     kind: str | None = None  # parallel | steeper | flatter
     d_warm: float = 0.0  # wanted flow change at T_WARM (K)
     d_cold: float = 0.0  # wanted flow change at T_COLD (K)
@@ -78,12 +78,16 @@ def recommend(
         return Recommendation(status="observing", reasons=["collecting_after_change"])
 
     # Evaluate rooms only where data exists (plus a little extrapolation).
-    t_warm = min(T_WARM, max(r.x_max for r in relevant) + MAX_EXTRAPOLATION)
-    t_cold = max(T_COLD, min(r.x_min for r in relevant) - MAX_EXTRAPOLATION)
-    data_span = max(r.x_max for r in relevant) - min(r.x_min for r in relevant)
-    slope_known = data_span >= MIN_SPAN_FOR_SLOPE
+    x_min = min(r.x_min for r in relevant)
+    x_max = max(r.x_max for r in relevant)
+    t_warm = max(x_min - MAX_EXTRAPOLATION, min(T_WARM, x_max + MAX_EXTRAPOLATION))
+    t_cold = max(T_COLD, x_min - MAX_EXTRAPOLATION)
+    slope_known = x_max - x_min >= MIN_SPAN_FOR_SLOPE and t_cold < t_warm
     if not slope_known:
-        t_cold = t_warm
+        # Only the level is known: judge it in the middle of the data, where
+        # the slope of a room's fit does not matter.
+        weight = sum(r.config.weight for r in relevant)
+        t_warm = t_cold = sum((r.x_min + r.x_max) / 2 * r.config.weight for r in relevant) / weight
 
     rec = _recommend(
         relevant, measured_slope, model, max_flow, cost_per_k, t_warm, t_cold, slope_known
@@ -152,6 +156,14 @@ def _recommend(
 
     if model is not None:
         new, notes = model.adjust(d_warm, d_cold, parallel=kind == "parallel")
+        # Never recommend more than the maximum flow temperature.
+        capped = False
+        while max_flow is not None and d_cold > 0 and model.vl(T_COLD, new) > max_flow:
+            capped = True
+            d_cold = max(0.0, d_cold - 0.5)
+            if kind == "parallel":
+                d_warm = d_cold
+            new, notes = model.adjust(d_warm, d_cold, parallel=kind == "parallel")
         rec.params_old = {k: model.params[k] for k in new if new[k] != model.params[k]}
         rec.params_new = {k: new[k] for k in rec.params_old}
         if "limited" in notes:
@@ -159,9 +171,18 @@ def _recommend(
         # Re-evaluate the effective change after rounding/limiting.
         d_warm = model.vl(T_WARM, new) - model.vl(T_WARM)
         d_cold = model.vl(T_COLD, new) - model.vl(T_COLD)
-        if max_flow is not None and model.vl(T_COLD, new) > max_flow:
+        if capped:
             rec.reasons.append("max_flow")
-        if not rec.params_new:
+        if capped and (not rec.params_new or (d_cold <= 0 and d_warm <= 0)):
+            # The rooms need more, but the flow may not get hotter.
+            rec.status, rec.kind = "flow_limit", None
+            rec.params_old, rec.params_new = {}, {}
+            d_warm = d_cold = 0.0
+        elif capped:
+            # Name the change by what is left of it, not by what was wanted.
+            diff = d_cold - d_warm
+            rec.kind = "parallel" if abs(diff) < 0.5 else "steeper" if diff > 0 else "flatter"
+        elif not rec.params_new:
             rec.status = "ok"
             rec.reasons.append("below_step")
 

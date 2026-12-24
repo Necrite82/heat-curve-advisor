@@ -17,7 +17,8 @@
           "change": "mdi:tune-variant",
           "room_level": "mdi:radiator",
           "observing": "mdi:eye-outline",
-          "insufficient_data": "mdi:database-clock-outline"
+          "insufficient_data": "mdi:database-clock-outline",
+          "flow_limit": "mdi:thermometer-alert"
         }
       },
       "data_hours": {

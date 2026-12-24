@@ -12,12 +12,13 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components import websocket_api
-from homeassistant.config_entries import ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant, callback
 import voluptuous as vol
 
 from .analysis.baseline import same_value
-from .analysis.curves import MODELS
+from .analysis.costs import price_unit
+from .analysis.curves import MODELS, curve_error
 from .analysis.sources import HEAT_SOURCES
 from .const import (
     CONF_ADVICE,
@@ -70,7 +71,7 @@ from .const import (
     EMITTERS,
     PRICE_SOURCES,
 )
-from .costs import energy_dashboard_prices
+from .costs import energy_dashboard
 
 SENSOR_TEMP = (CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN)
 SENSOR_ENERGY = (CONF_HEAT_HEATING, CONF_ELEC_HEATING, CONF_HEAT_DHW, CONF_ELEC_DHW)
@@ -121,11 +122,7 @@ def _entities(hass: HomeAssistant) -> dict[str, list[dict[str, Any]]]:
                 out["power"].append(item)
         elif domain in ("sensor", "input_number", "number") and (
             attrs.get("device_class") == "monetary"
-            or (
-                "/" in str(attrs.get("unit_of_measurement") or "")
-                and str(attrs.get("unit_of_measurement")).split("/")[-1]
-                in ("kWh", "m³", "L", "l", "kg")
-            )
+            or (price_unit(attrs.get("unit_of_measurement")) or (0, None))[1] is not None
         ):
             out["price"].append(item)
         elif domain == "sensor" and (
@@ -164,6 +161,38 @@ def _curve_info() -> dict[str, Any]:
             "fixed": [{"key": k, "default": cls.defaults[k]} for k in fixed],
         }
     return info
+
+
+@callback
+def circuit_taken(hass: HomeAssistant, entry: ConfigEntry, flow_target: str) -> bool:
+    """Another entry already analyses the circuit with this flow target."""
+    return any(
+        other.entry_id != entry.entry_id
+        and flow_target in (other.unique_id, (other.options or other.data).get(CONF_FLOW_TARGET))
+        for other in hass.config_entries.async_entries(DOMAIN)
+    )
+
+
+@callback
+def virtual_error(
+    hass: HomeAssistant,
+    vrooms: list[str],
+    rooms: list[str],
+    write: bool,
+    target: str | None,
+    stop_value: float | None,
+) -> tuple[str, str] | None:
+    """(field, error) of the automatic mode settings, or None."""
+    if any(r not in rooms for r in vrooms):
+        return CONF_VIRTUAL_ROOMS, "not_in_rooms"
+    if write and len(vrooms) < 2:
+        return CONF_VIRTUAL_ROOMS, "two_rooms"
+    state = hass.states.get(target) if target else None
+    if stop_value is not None and state is not None:
+        low, high = state.attributes.get("min"), state.attributes.get("max")
+        if (low is not None and stop_value < low) or (high is not None and stop_value > high):
+            return CONF_VIRTUAL_STOP_VALUE, "stop_out_of_range"
+    return None
 
 
 def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -231,6 +260,9 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
         v = number(f"curve.{key}", params_in.get(key), low, high, default)
         if v is not None:
             params[key] = v
+    impossible = curve_error(model, params)
+    if impossible:
+        errors.setdefault(f"curve.{impossible}", "out_of_range")
     for key in adjustable:
         v = entity(f"curve.{key}_entity", ents_in.get(key), ("number", "input_number", "sensor"))
         if v:
@@ -282,6 +314,10 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     )
     if price_entity:
         out[CONF_PRICE_ENTITY] = price_entity
+        state = hass.states.get(price_entity)
+        unit = state.attributes.get("unit_of_measurement") if state else None
+        if price_source == "entity" and price_unit(unit) is None:
+            errors[CONF_PRICE_ENTITY] = "price_unit"
     elif price_source == "entity" and CONF_PRICE_ENTITY not in errors:
         errors[CONF_PRICE_ENTITY] = "required"
     price_fixed = number(CONF_PRICE_FIXED, conf.get(CONF_PRICE_FIXED), 0, 50)
@@ -317,11 +353,13 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     out[CONF_LOOKBACK_DAYS] = number(CONF_LOOKBACK_DAYS, conf.get(CONF_LOOKBACK_DAYS), 14, 365, 60)
     out[CONF_NIGHT_START] = number(CONF_NIGHT_START, conf.get(CONF_NIGHT_START), 0, 23, 23)
     out[CONF_NIGHT_END] = number(CONF_NIGHT_END, conf.get(CONF_NIGHT_END), 0, 23, 6)
+    if out[CONF_NIGHT_START] == out[CONF_NIGHT_END]:
+        errors.setdefault(CONF_NIGHT_END, "same_night")
     out[CONF_MAX_VALID_ROOM] = number(
         CONF_MAX_VALID_ROOM, conf.get(CONF_MAX_VALID_ROOM), 20, 30, 24
     )
 
-    vrooms = [r for r in (conf.get(CONF_VIRTUAL_ROOMS) or []) if r in rooms]
+    vrooms = list(conf.get(CONF_VIRTUAL_ROOMS) or [])
     if vrooms:
         out[CONF_VIRTUAL_ROOMS] = vrooms
     write = bool(conf.get(CONF_VIRTUAL_WRITE))
@@ -340,6 +378,9 @@ def validate(hass: HomeAssistant, conf: dict[str, Any]) -> tuple[dict[str, Any],
     stop = number(CONF_VIRTUAL_STOP_VALUE, conf.get(CONF_VIRTUAL_STOP_VALUE), -50, 50)
     if stop is not None:
         out[CONF_VIRTUAL_STOP_VALUE] = stop
+    problem = virtual_error(hass, vrooms, list(rooms), write, target, stop)
+    if problem:
+        errors.setdefault(*problem)
     return out, errors
 
 
@@ -363,10 +404,12 @@ async def ws_config(
     if entry is None:
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
+    conf = entry.runtime_data.conf
+    tariffs = (await energy_dashboard(hass, conf.get(CONF_HEAT_SOURCE, "air_hp")))["tariffs"]
     connection.send_result(
         msg["id"],
         {
-            "config": entry.runtime_data.conf,
+            "config": conf,
             "entities": _entities(hass),
             "emitters": EMITTERS,
             "heat_sources": HEAT_SOURCES,
@@ -375,9 +418,8 @@ async def ws_config(
             "baseline_ts": (entry.runtime_data.baseline or {}).get("ts"),
             "price_sources": PRICE_SOURCES,
             "energy_price": {
-                k: v
-                for k, v in (await energy_dashboard_prices(hass)).items()
-                if k in ("entity", "number")
+                "entity": ", ".join(t["entity"] for t in tariffs if t["entity"]) or None,
+                "number": next((t["number"] for t in tariffs if t["number"] is not None), None),
             },
             "currency": hass.config.currency,
         },
@@ -402,6 +444,8 @@ def ws_update(
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
     conf, errors = validate(hass, msg["config"])
+    if conf.get(CONF_FLOW_TARGET) and circuit_taken(hass, entry, conf[CONF_FLOW_TARGET]):
+        errors.setdefault(CONF_FLOW_TARGET, "already_used")
     if errors:
         connection.send_result(msg["id"], {"saved": False, "errors": errors})
         return
@@ -498,10 +542,11 @@ async def ws_stop_automatic(
         connection.send_error(msg["id"], "not_found", "Entry not loaded")
         return
     coordinator = entry.runtime_data
+    stopped = True
     if coordinator.virtual is not None:
-        await coordinator.virtual.async_set_write(False)
+        stopped = await coordinator.virtual.async_set_write(False)
     conf = dict(coordinator.conf)
     if conf.get(CONF_VIRTUAL_WRITE):
         conf[CONF_VIRTUAL_WRITE] = False
         hass.config_entries.async_update_entry(entry, options=conf)
-    connection.send_result(msg["id"], {"stopped": True})
+    connection.send_result(msg["id"], {"stopped": stopped})

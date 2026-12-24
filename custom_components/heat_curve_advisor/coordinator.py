@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+import hashlib
 import itertools
 import logging
 from typing import Any
@@ -13,8 +14,15 @@ from homeassistant.components.recorder.statistics import (
     statistics_during_period,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN, UnitOfTemperature
+from homeassistant.const import (
+    ATTR_UNIT_OF_MEASUREMENT,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+    UnitOfTemperature,
+)
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er, issue_registry as ir
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
@@ -29,11 +37,11 @@ from .analysis.baseline import (
     plan_restore,
     still_as_previewed,
 )
-from .analysis.curves import build_model
+from .analysis.curves import build_model, param_celsius
 from .analysis.data import HourRecord
 from .analysis.efficiency import count_starts
 from .analysis.engine import AnalysisConfig, AnalysisResult, run_analysis
-from .analysis.overrides import analyse_param_history
+from .analysis.overrides import analyse_param_history, lasting_value
 from .analysis.rooms import RoomConfig
 from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS, fuel_factor
 from .const import (
@@ -103,6 +111,11 @@ def _ts(value: Any) -> float:
     return value.timestamp() if isinstance(value, datetime) else float(value)
 
 
+def short_hash(text: str) -> str:
+    """Stable short id that does not reveal the entity id."""
+    return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+
 def on_fractions(states: list[Any], start: datetime, end: datetime) -> dict[float, float]:
     """Share of each hour in which a binary entity was "on"."""
     out: dict[float, float] = {}
@@ -142,6 +155,8 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         self.changes: list[dict[str, Any]] = []
         self._last_params: dict[str, float] | None = None
         self.current_params: dict[str, float] = {}
+        # Values the collected data belongs to (each lasted at least 12 h).
+        self.lasting_params: dict[str, float] = {}
         # VirtualRoomManager, set in __init__.py if configured.
         self.virtual: Any = None
         # Settings before installation; never overwritten automatically.
@@ -193,14 +208,17 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         await self.costs.async_load()
 
     async def _async_save(self) -> None:
-        await self._store.async_save(
-            {
-                "changes": self.changes[-50:],
-                "params": self._last_params,
-                "baseline": self.baseline,
-                "pre_restore": self.pre_restore,
-            }
-        )
+        try:
+            await self._store.async_save(
+                {
+                    "changes": self.changes[-50:],
+                    "params": self._last_params,
+                    "baseline": self.baseline,
+                    "pre_restore": self.pre_restore,
+                }
+            )
+        except HomeAssistantError as err:  # e.g. disk full: keep analysing
+            _LOGGER.error("Could not store the change log: %s", err)
 
     # --- baseline / emergency fallback ---------------------------------
 
@@ -314,7 +332,11 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         for key, entity_id in conf.get(CONF_CURVE_ENTITIES, {}).items():
             state = self.hass.states.get(entity_id)
             try:
-                params[key] = float(state.state)  # type: ignore[union-attr]
+                params[key] = param_celsius(
+                    key,
+                    float(state.state),  # type: ignore[union-attr]
+                    state.attributes.get(ATTR_UNIT_OF_MEASUREMENT),  # type: ignore[union-attr]
+                )
             except (AttributeError, TypeError, ValueError):
                 if key in known:
                     params[key] = known[key]
@@ -341,7 +363,9 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         params = self._read_params()
         self.current_params = params
         dirty = False
-        entity_ids = list(self.conf.get(CONF_CURVE_ENTITIES, {}).values())
+        self.lasting_params = dict(params)
+        keys = {eid: key for key, eid in self.conf.get(CONF_CURVE_ENTITIES, {}).items()}
+        entity_ids = list(keys)
         temporary: set[float] = set()
         if entity_ids:
             hist = await get_instance(self.hass).async_add_executor_job(
@@ -354,7 +378,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                     no_attributes=True,
                 )
             )
-            for states in hist.values():
+            for entity_id, states in hist.items():
                 series = []
                 for st in states:
                     if st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -363,6 +387,12 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
                         series.append((st.last_changed, float(st.state)))
                     except ValueError:
                         continue
+                lasting = lasting_value(series, start, end)
+                state = self.hass.states.get(entity_id)
+                if lasting is not None and state and state.state != STATE_UNAVAILABLE:
+                    unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+                    key = keys[entity_id]
+                    self.lasting_params[key] = param_celsius(key, lasting, unit)
                 changes, temp = analyse_param_history(series, start, end)
                 temporary |= temp
                 for ts in changes:
@@ -380,20 +410,29 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
 
     def _check_statistics(self, ids: set[str], available: set[str]) -> None:
         """Repair issue for every configured sensor without statistics."""
-        for entity_id in ids:
-            issue_id = f"no_statistics_{self.config_entry.entry_id}_{entity_id}"
-            if entity_id in available:
-                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
-            else:
-                ir.async_create_issue(
-                    self.hass,
-                    DOMAIN,
-                    issue_id,
-                    is_fixable=False,
-                    severity=ir.IssueSeverity.WARNING,
-                    translation_key="no_statistics",
-                    translation_placeholders={"entity": entity_id},
-                )
+        prefix = f"no_statistics_{self.config_entry.entry_id}_"
+        missing = {f"{prefix}{short_hash(eid)}": eid for eid in ids - available}
+        self._delete_other_issues(prefix, set(missing))
+        for issue_id, entity_id in missing.items():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                config_entry_id=self.config_entry.entry_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="no_statistics",
+                translation_placeholders={"entity": entity_id},
+            )
+
+    def _delete_other_issues(self, prefix: str, wanted: set[str]) -> None:
+        """Remove issues that no longer apply, also of replaced sensors."""
+        for issue_id in [
+            i_id
+            for (domain, i_id) in ir.async_get(self.hass).issues
+            if domain == DOMAIN and i_id.startswith(prefix) and i_id not in wanted
+        ]:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
 
     async def _async_update_data(self) -> AnalysisResult:
         conf = self.conf
@@ -402,16 +441,17 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         temporary = await self._detect_param_change(start, dt_util.utcnow())
         await self.async_update_baseline()
         rooms_conf: dict[str, dict[str, Any]] = conf.get(CONF_ROOMS, {})
-        temp_ids = {conf[k]: f for k, f in TEMP_FIELDS.items() if conf.get(k)}
-        energy_ids = {conf[k]: f for k, f in ENERGY_FIELDS.items() if conf.get(k)}
-        sun_id: str | None = conf.get(CONF_SUN)
-        if sun_id:
-            temp_ids.setdefault(sun_id, "sun")
-        if conf.get(CONF_SOURCE_TEMP):
-            temp_ids.setdefault(conf[CONF_SOURCE_TEMP], "source_temp")
+        # One sensor may serve several fields (e.g. target = actual flow).
+        temp_ids: dict[str, list[str]] = {}
+        energy_ids: dict[str, list[str]] = {}
+        for ids, fields in (
+            (temp_ids, {**TEMP_FIELDS, CONF_SUN: "sun", CONF_SOURCE_TEMP: "source_temp"}),
+            (energy_ids, {**ENERGY_FIELDS, CONF_FUEL: "fuel"}),
+        ):
+            for conf_key, attr in fields.items():
+                if conf.get(conf_key):
+                    ids.setdefault(conf[conf_key], []).append(attr)
         fuel_id: str | None = conf.get(CONF_FUEL)
-        if fuel_id:
-            energy_ids.setdefault(fuel_id, "fuel")
         all_ids = set(temp_ids) | set(energy_ids) | set(rooms_conf)
         flag_ids: list[str] = conf.get(CONF_FLAG_ENTITIES, [])
 
@@ -453,7 +493,7 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         for rec in hours:
             if rec.start.timestamp() in temporary:
                 rec.flags["temporary_override"] = 1.0
-        model = build_model(conf.get(CONF_CURVE_MODEL), self.current_params)
+        model = build_model(conf.get(CONF_CURVE_MODEL), self.lasting_params)
         cfg = AnalysisConfig(
             rooms=[
                 RoomConfig(
@@ -473,6 +513,10 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
             max_valid_room=float(conf.get(CONF_MAX_VALID_ROOM, 24.0)),
             heat_source=conf.get(CONF_HEAT_SOURCE, "air_hp"),
             fuel_efficiency=conf.get(CONF_FUEL_EFFICIENCY),
+            pending_change=any(
+                abs(self.current_params.get(k, v) - v) > 0.01
+                for k, v in self.lasting_params.items()
+            ),
         )
         result = await self.hass.async_add_executor_job(
             run_analysis, hours, cfg, dt_util.utcnow(), self.last_change, self.data_from
@@ -515,8 +559,8 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         week_start = dt_util.utcnow() - timedelta(days=7)
         week = [r for r in hours if r.start >= week_start]
         vals = [v for r in week if (v := part(r, False)) is not None]
-        days = len({r.local_date for r in week})
-        self.heating_per_day = round(sum(vals) / days, 2) if vals and days >= 1 else None
+        # by hours: a rolling week touches 8 calendar days
+        self.heating_per_day = round(sum(vals) / len(vals) * 24, 2) if len(vals) >= 24 else None
 
     def _fuel_factor(self, entity_id: str) -> float:
         """kWh per unit of the fuel meter (energy meters are read in kWh)."""
@@ -553,18 +597,17 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         be switched off in the settings.
         """
         prefix = f"advice_{self.config_entry.entry_id}_"
-        wanted = {f"{prefix}{a.key}_{a.ident}".rstrip("_"): a for a in advice}
-        for issue_id in [
-            i_id
-            for (domain, i_id) in ir.async_get(self.hass).issues
-            if domain == DOMAIN and i_id.startswith(prefix) and i_id not in wanted
-        ]:
-            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        # Issue ids end up in Home Assistant's analytics: no entity ids in them.
+        wanted = {
+            f"{prefix}{a.key}" + (f"_{short_hash(a.ident)}" if a.ident else ""): a for a in advice
+        }
+        self._delete_other_issues(prefix, set(wanted))
         for issue_id, item in wanted.items():
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
                 issue_id,
+                config_entry_id=self.config_entry.entry_id,
                 is_fixable=False,
                 is_persistent=False,
                 severity=ir.IssueSeverity.WARNING,
@@ -575,8 +618,8 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
     def _build_hours(
         self,
         stats: dict[str, list[dict[str, Any]]],
-        temp_ids: dict[str, str],
-        energy_ids: dict[str, str],
+        temp_ids: dict[str, list[str]],
+        energy_ids: dict[str, list[str]],
         rooms: dict[str, Any],
         flags: dict[str, dict[float, float]],
     ) -> list[HourRecord]:
@@ -595,16 +638,17 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         for entity_id, rows in stats.items():
             for row in rows:
                 ts = _ts(row["start"])
-                if entity_id in temp_ids and row.get("mean") is not None:
-                    setattr(record(ts), temp_ids[entity_id], float(row["mean"]))
-                elif temp_ids.get(entity_id) == "sun" and row.get("change") is not None:
-                    # a PV energy meter instead of a power sensor
-                    record(ts).sun = max(0.0, float(row["change"]))
-                if entity_id in energy_ids and row.get("change") is not None:
-                    # Meter resets show up as negative changes: ignore them.
-                    change = float(row["change"])
-                    if change >= 0:
-                        setattr(record(ts), energy_ids[entity_id], change)
+                mean, change = row.get("mean"), row.get("change")
+                for attr in temp_ids.get(entity_id, ()):
+                    if mean is not None:
+                        setattr(record(ts), attr, float(mean))
+                    elif attr == "sun" and change is not None:
+                        # a PV energy meter instead of a power sensor
+                        record(ts).sun = max(0.0, float(change))
+                # Meter resets show up as negative changes: ignore them.
+                if change is not None and float(change) >= 0:
+                    for attr in energy_ids.get(entity_id, ()):
+                        setattr(record(ts), attr, float(change))
                 if entity_id in rooms and row.get("mean") is not None:
                     record(ts).rooms[entity_id] = float(row["mean"])
         for entity_id, fractions in flags.items():

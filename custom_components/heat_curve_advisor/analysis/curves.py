@@ -18,6 +18,8 @@ from typing import ClassVar
 
 T_WARM = 5.0
 T_COLD = -10.0
+# Warmest plausible design outdoor temperature (the line runs to 20 °C).
+MAX_T_DESIGN = 10.0
 
 
 @dataclass(frozen=True)
@@ -146,7 +148,7 @@ class BuderusCurve(CurveModel):
 
     def vl(self, t_out: float, params: dict[str, float] | None = None) -> float:
         p = params or self.params
-        span = 20.0 - p["t_design"]
+        span = max(1.0, 20.0 - p["t_design"])
         slope = (p["design"] - p["footpoint"]) / span
         base = p["footpoint"] + slope * (20.0 - t_out)
         return base + p["offset"] * (1.0 + slope)
@@ -206,6 +208,8 @@ class PointsCurve(CurveModel):
 
     def vl(self, t_out: float, params: dict[str, float] | None = None) -> float:
         p = params or self.params
+        if p["t_warm"] <= p["t_cold"]:  # invalid points (refused in the settings)
+            return p["vl_cold"]
         t = min(max(t_out, p["t_cold"]), p["t_warm"])
         frac = (t - p["t_cold"]) / (p["t_warm"] - p["t_cold"])
         return p["vl_cold"] + frac * (p["vl_warm"] - p["vl_cold"])
@@ -223,6 +227,31 @@ class PointsCurve(CurveModel):
 MODELS: dict[str, type[CurveModel]] = {
     m.key: m for m in (BuderusCurve, ViessmannCurve, VaillantCurve, PointsCurve)
 }
+
+
+def curve_error(key: str | None, params: dict[str, float]) -> str | None:
+    """Fixed parameter that makes the curve impossible, or None."""
+    if key == "points" and params.get("t_warm", 15.0) <= params.get("t_cold", -10.0):
+        return "t_warm"
+    if key == "buderus" and params.get("t_design", -10.0) > MAX_T_DESIGN:
+        return "t_design"
+    return None
+
+
+# Parameters that are temperature differences, not temperatures (K).
+_DELTAS = {"offset", "level"}
+_TEMPERATURES = {"design", "footpoint", "vl_cold", "vl_warm", "room_set"}
+
+
+def param_celsius(key: str, value: float, unit: str | None) -> float:
+    """Curve parameter read from an entity, converted from °F if needed."""
+    if unit != "°F":
+        return value
+    if key in _DELTAS:
+        return round(value * 5 / 9, 2)
+    if key in _TEMPERATURES:
+        return round((value - 32) * 5 / 9, 2)
+    return value
 
 
 def build_model(key: str | None, params: dict[str, float]) -> CurveModel | None:

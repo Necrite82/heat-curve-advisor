@@ -168,7 +168,7 @@ def _period_ratio(num: list[float | None], den: list[float | None]) -> float | N
     return sum(a for a, _ in pairs) / total_den
 
 
-def analyse_spread(hours: list[HourRecord]) -> tuple[float | None, int]:
+def analyse_spread(hours: list[HourRecord], source: str = "air_hp") -> tuple[float | None, int]:
     """Median flow - return temperature in heating hours (not DHW, not defrost)."""
     vals = [
         h.flow_actual - h.return_temp
@@ -178,7 +178,9 @@ def analyse_spread(hours: list[HourRecord]) -> tuple[float | None, int]:
         and not exclusion_reason(h)
         and (h.heat_heating is None or h.heat_heating >= MIN_HOUR_HEAT_KWH)
     ]
-    vals = [v for v in vals if -2.0 <= v <= 25.0]
+    # Boilers and district heating may run far larger spreads than heat pumps.
+    limit = 25.0 if source in HEAT_PUMPS else 70.0
+    vals = [v for v in vals if -2.0 <= v <= limit]
     if len(vals) < MIN_SPREAD_HOURS:
         return None, len(vals)
     return round(median(vals), 1), len(vals)
@@ -190,10 +192,15 @@ def count_starts(
     """Starts per day and mean runtime (minutes) of a compressor on/off entity.
 
     `timeline` holds (time, on) changes; None means unknown/unavailable and
-    ends a run without counting a new start. Needs at least one full day.
+    ends a run without counting a new start. Needs at least one full day; the
+    days count from the first known state (a new sensor has a short history).
     """
+    first = next((t for t, on in timeline if on is not None), None)
+    if first is None:
+        return None
+    start = max(start, first)
     days = (end - start).total_seconds() / 86400
-    if days < 1 or not timeline:
+    if days < 1:
         return None
     starts = 0
     runtime = 0.0
@@ -264,7 +271,7 @@ def analyse_efficiency(
         total = sum(x + y for x, y in both)
         if both and total > 0:
             setattr(res, attr, round(sum(x for x, _ in both) / total, 3))
-    res.spread, res.spread_hours = analyse_spread(hours)
+    res.spread, res.spread_hours = analyse_spread(hours, source)
     own = own_cost_per_k(days, hours, source)
     if own is not None:
         res.cost_per_k = round(own[0], 4)

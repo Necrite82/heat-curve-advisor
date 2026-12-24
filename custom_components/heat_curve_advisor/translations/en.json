@@ -79,7 +79,16 @@
           "vl_cold": "Flow temperature at the cold point of a two-point curve.",
           "vl_warm": "Flow temperature at the warm point of a two-point curve.",
           "t_cold": "Outdoor temperature of the cold point.",
-          "t_warm": "Outdoor temperature of the warm point."
+          "t_warm": "Outdoor temperature of the warm point.",
+          "design_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "footpoint_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "offset_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "slope_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "level_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "room_set_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "curve_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "vl_cold_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "vl_warm_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it."
         }
       },
       "energy": {
@@ -129,6 +138,9 @@
         "description": "Select the temperature sensors of heated rooms. Suggestions are pre-selected – remove unheated rooms (garage, cellar, entrance), sensors near heat sources (oven, wood stove, sunny window) and devices' internal temperatures. Use calibrated sensors if you have them.",
         "data": {
           "rooms": "Room temperature sensors"
+        },
+        "data_description": {
+          "rooms": "Rooms to analyse. Best are living rooms with a well-placed sensor, not right next to a radiator."
         }
       },
       "room": {
@@ -173,7 +185,9 @@
     },
     "error": {
       "no_statistics": "This sensor has no long-term statistics (state_class missing). Nothing can be analysed without statistics – choose a sensor with statistics or add the state_class.",
-      "unknown_entity": "This entity does not exist (any more)."
+      "unknown_entity": "This entity does not exist (any more).",
+      "already_used": "Another entry already analyses this circuit (this flow target).",
+      "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the design outdoor temperature at most 10 °C."
     },
     "abort": {
       "already_configured": "There is already a Heat Curve Advisor for this heating circuit (this flow target).",
@@ -272,7 +286,16 @@
           "vl_cold": "Flow temperature at the cold point of a two-point curve.",
           "vl_warm": "Flow temperature at the warm point of a two-point curve.",
           "t_cold": "Outdoor temperature of the cold point.",
-          "t_warm": "Outdoor temperature of the warm point."
+          "t_warm": "Outdoor temperature of the warm point.",
+          "design_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "footpoint_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "offset_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "slope_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "level_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "room_set_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "curve_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "vl_cold_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it.",
+          "vl_warm_entity": "Optional: entity the current value is read from. Changes are then detected automatically. The integration does not write to it."
         }
       },
       "energy": {
@@ -322,7 +345,10 @@
         "data": {
           "rooms": "Room temperature sensors"
         },
-        "description": "Select the temperature sensors of heated rooms. Suggestions are pre-selected – remove unheated rooms (garage, cellar, entrance), sensors near heat sources (oven, wood stove, sunny window) and devices' internal temperatures. Use calibrated sensors if you have them."
+        "description": "Select the temperature sensors of heated rooms. Suggestions are pre-selected – remove unheated rooms (garage, cellar, entrance), sensors near heat sources (oven, wood stove, sunny window) and devices' internal temperatures. Use calibrated sensors if you have them.",
+        "data_description": {
+          "rooms": "Rooms to analyse. Best are living rooms with a well-placed sensor, not right next to a radiator."
+        }
       },
       "room": {
         "title": "Room: {room}",
@@ -349,7 +375,11 @@
         },
         "data_description": {
           "data_from": "Older data is not used for curve and rooms, e.g. data from before a night set-back was switched off or before a curve change.",
-          "advice_repairs": "E.g. \"room too cold in frost\" or \"spread low\". Single hints can be ignored under Repairs. Nothing is ever changed."
+          "advice_repairs": "E.g. \"room too cold in frost\" or \"spread low\". Single hints can be ignored under Repairs. Nothing is ever changed.",
+          "lookback_days": "How many days back are analysed. More days cover more outdoor temperatures.",
+          "night_start": "Rooms are judged at night only, without sun and daily life.",
+          "night_end": "End of the night. Must differ from the start.",
+          "max_valid_room": "Higher room values count as disturbed (e.g. wood stove) and are ignored."
         }
       },
       "virtual": {
@@ -365,7 +395,9 @@
         "data_description": {
           "virtual_stop_value": "Written once when writing is switched off or stops because of missing room data, so the controller does not keep using a frozen value. Example EMS-ESP: −1 switches the remote room sensor off – check your controller's documentation. Leave empty to write nothing.",
           "virtual_target": "The controller's room temperature input, e.g. the remote room temperature of EMS-ESP.",
-          "virtual_rooms": "Median of these rooms; values above the limit or more than 2 K above the median are dropped."
+          "virtual_rooms": "Median of these rooms; values above the limit or more than 2 K above the median are dropped.",
+          "virtual_write": "Writes the virtual room temperature to the target entity, every 5 minutes if it changed. Needs at least two rooms.",
+          "virtual_accept_risk": "Nothing is written without this confirmation."
         }
       },
       "baseline": {
@@ -374,6 +406,10 @@
         "data": {
           "renew": "Save current settings as new original settings",
           "confirm": "Yes, replace the saved original settings"
+        },
+        "data_description": {
+          "renew": "Replaces the saved values with the current ones. The old ones are gone afterwards.",
+          "confirm": "Needed to replace the old values."
         }
       },
       "restore": {
@@ -381,6 +417,9 @@
         "description": "⚠️ This writes the original settings from {ts} (UTC) back to your heating controller. At your own risk and without warranty – check your heating afterwards. The current values are saved first.\n\nWill be changed:\n{changes}\n\nNot possible:\n{skipped}",
         "data": {
           "confirm": "Yes, write these values to my heating controller"
+        },
+        "data_description": {
+          "confirm": "Nothing is written without this tick."
         }
       },
       "restore_result": {
@@ -392,6 +431,9 @@
         "description": "⚠️ This writes the values from right before the last restore ({ts} UTC) back to your heating controller. At your own risk and without warranty.\n\nWill be changed:\n{changes}\n\nNot possible:\n{skipped}",
         "data": {
           "confirm": "Yes, write these values to my heating controller"
+        },
+        "data_description": {
+          "confirm": "Nothing is written without this tick."
         }
       },
       "remove": {
@@ -399,6 +441,9 @@
         "description": "Before you delete the Heat Curve Advisor: what should happen to your heating settings?\n\n• Restore: the original settings from before installation are written back after a preview and your confirmation.\n• Keep: nothing is changed on the heating, e.g. if you want to keep the optimised curve.\n\nAutomatic mode is switched off first in both cases.",
         "data": {
           "choice": "Heating settings"
+        },
+        "data_description": {
+          "choice": "Whether the original settings are written back before removal."
         }
       },
       "remove_done": {
@@ -411,7 +456,13 @@
       "target_required": "Please select the target entity.",
       "confirm_required": "Please confirm first.",
       "no_statistics": "This sensor has no long-term statistics (state_class missing). Nothing can be analysed without statistics – choose a sensor with statistics or add the state_class.",
-      "unknown_entity": "This entity does not exist (any more)."
+      "unknown_entity": "This entity does not exist (any more).",
+      "already_used": "Another entry already analyses this circuit (this flow target).",
+      "curve_impossible": "This value gives no valid curve: the warm point must be above the cold one, the design outdoor temperature at most 10 °C.",
+      "same_night": "Start and end of the night must differ.",
+      "not_in_rooms": "A selected room is not analysed (any more). Please choose rooms from the room list only.",
+      "two_rooms": "Please choose at least two rooms for writing.",
+      "stop_out_of_range": "The target entity does not allow this value."
     },
     "abort": {
       "not_loaded": "The integration is not loaded.",
@@ -497,7 +548,8 @@
           "change": "Change curve",
           "room_level": "Check single room",
           "observing": "Observing after change",
-          "insufficient_data": "Not enough data yet"
+          "insufficient_data": "Not enough data yet",
+          "flow_limit": "Maximum flow reached"
         }
       },
       "data_hours": {

@@ -34,7 +34,7 @@ rules:
   test-before-setup: done
   unique-config-entry:
     status: done
-    comment: One entry per heating circuit (unique id = flow target sensor); several circuits are allowed on purpose.
+    comment: One entry per heating circuit (unique id = flow target sensor, follows later changes; a used circuit is refused); several circuits are allowed on purpose.
 
   # Silver
   action-exceptions:
@@ -47,7 +47,7 @@ rules:
   integration-owner: done
   log-when-unavailable:
     status: done
-    comment: The DataUpdateCoordinator logs failures and recovery once.
+    comment: The DataUpdateCoordinator and the virtual room sensor's writing log failures and recovery once.
   parallel-updates: done
   reauthentication-flow:
     status: exempt

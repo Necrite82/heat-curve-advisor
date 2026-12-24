@@ -37,6 +37,9 @@ const TXT = {
     distCool: "zu kühl", distWarm: "zu warm",
     okText: "Deine Räume liegen bei den gemessenen Außentemperaturen im Ziel. Nichts zu tun.",
     observing: "Beobachtung nach Änderung",
+    pendingText: "Die Kurve ist gerade anders eingestellt als in den ausgewerteten Daten (kürzlich geändert oder vorübergehend verstellt). Bleibt der Wert 12 Stunden, beginnt eine neue Beobachtung.",
+    flowLimit: "Max. Vorlauf erreicht",
+    flowLimitText: "Die Räume sind zu kühl, aber die Kurve ist schon am eingestellten max. Vorlauf. Erst Ventile, Heizkörper und hydraulischen Abgleich prüfen. Den max. Vorlauf nur erhöhen, wenn die Anlage dafür ausgelegt ist.",
     observingText: "Du hast die Kurve kürzlich geändert. Der Assistent beobachtet die Wirkung, bevor er wieder etwas empfiehlt.",
     insufficient: "Noch zu wenig Daten",
     roomLevel: "Einzelnen Raum prüfen",
@@ -47,13 +50,13 @@ const TXT = {
     tooCold: "Die Räume sind im Mittel zu kühl.",
     tooWarm: "Die Räume sind im Mittel wärmer als nötig – hier lässt sich sparen.",
     stays: "bleibt",
-    atCold: "Vorlauf bei −10 °C", atWarm: "bei +5 °C", costs: "Stromkosten",
+    atCold: "Vorlauf bei −10 °C", atWarm: "bei +5 °C", costs: "Heizkosten",
     why: "Warum?",
     reasons: {
       too_cold: "Die Räume liegen unter deinen Wunschtemperaturen.",
       too_warm: "Die Räume liegen über deinen Wunschtemperaturen.",
       step_limited: "Die Änderung ist auf einen sicheren Schritt begrenzt.",
-      max_flow: "Achtung: Die neue Kurve erreicht bei −10 °C den max. Vorlauf.",
+      max_flow: "Begrenzt: Mehr lässt der max. Vorlauf bei −10 °C nicht zu.",
       extrapolated: "Für sehr kalte Tage hochgerechnet – nach Frostnächten genauer.",
       outdoor_range_small: "Bisher nur Nächte mit ähnlicher Außentemperatur – deshalb nur parallel verschieben. Ob die Kurve steiler oder flacher muss, zeigt sich nach kälteren Nächten.",
       distribution: "Räume weichen in beide Richtungen ab – siehe „Verteilung prüfen“.",
@@ -66,12 +69,12 @@ const TXT = {
     now: "Außen {t} °C · Vorlauf-Soll {v} °C",
     set: "eingestellt", measured: "gemessen", before: "vor der Änderung", whatIf: "Was wäre wenn", maxFlow: "max. Vorlauf",
     whatIfIdle: "Ziehe an den Reglern: Die gestrichelte Linie zeigt, was eine Änderung bewirken würde – an der Heizung ändert sich dadurch nichts.",
-    whatIfText: "Was wäre wenn: Vorlauf bei −10 °C {c} K, bei +5 °C {w} K, Stromkosten ≈ {p} %{eur}. Nur eine Vorschau.",
-    whatIfEur: " (≈ {d} €/Tag, ≈ {m} €/Monat bei Wetter wie in den letzten 7 Tagen)",
-    perMonth: "≈ {m} €/Monat",
-    kosten: "Strom & Kosten", now2: "Jetzt", today: "Heute", costToday: "Kosten heute", avgPrice: "Ø Preis 7 Tage",
-    nowSub: "{p} €/h", gridShare: "Netzanteil zuletzt {g} %", gridRest: " · Rest PV/Akku", heatDhw: "Heizen {h} · Warmwasser {w}", until: "bis {t} Uhr",
-    fixedPerDay: "+ {f} € feste Kosten/Tag", perKwh: "je kWh nach PV/Akku-Anteil", noPrice: "Für Kosten in den Einstellungen einen Strompreis wählen.",
+    whatIfText: "Was wäre wenn: Vorlauf bei −10 °C {c} K, bei +5 °C {w} K, Heizkosten ≈ {p} %{eur}. Nur eine Vorschau.",
+    whatIfEur: " (≈ {d}/Tag, ≈ {m}/Monat bei Wetter wie in den letzten 7 Tagen)",
+    perMonth: "≈ {m}/Monat",
+    kosten: "Energie & Kosten", now2: "Jetzt", today: "Heute", costToday: "Kosten heute", avgPrice: "Ø Preis 7 Tage",
+    nowSub: "{p}/h", gridShare: "Netzanteil zuletzt {g} %", gridRest: " · Rest PV/Akku", heatDhw: "Heizen {h} · Warmwasser {w}", until: "bis {t} Uhr",
+    fixedPerDay: "+ {f} feste Kosten/Tag", perKwh: "je kWh nach PV/Akku-Anteil", noPrice: "Für Kosten in den Einstellungen einen Preis wählen.",
     costsFrom: "Kosten werden seit {d} stündlich festgeschrieben – ein späterer Preiswechsel ändert sie nicht.",
     reset: "Zurücksetzen",
     noModel: "Für die Regler die Heizkurven-Art in den Einstellungen der Integration wählen.",
@@ -127,6 +130,9 @@ const TXT = {
     distCool: "too cool", distWarm: "too warm",
     okText: "Your rooms meet their targets at the measured outdoor temperatures. Nothing to do.",
     observing: "Observing after a change",
+    pendingText: "The curve is currently set differently from the analysed data (changed recently or overridden for a while). If the value stays for 12 hours, a new observation starts.",
+    flowLimit: "Maximum flow reached",
+    flowLimitText: "The rooms are too cool, but the curve already runs at the configured maximum flow temperature. Check valves, radiators and the hydraulic balance first. Raise the maximum only if your system is designed for it.",
     observingText: "You changed the curve recently. The advisor watches the effect before recommending anything new.",
     insufficient: "Not enough data yet",
     roomLevel: "Check one room",
@@ -135,13 +141,13 @@ const TXT = {
     tooCold: "On average the rooms are too cool.",
     tooWarm: "On average the rooms are warmer than needed – you can save here.",
     stays: "stays",
-    atCold: "Flow at −10 °C", atWarm: "at +5 °C", costs: "Electricity",
+    atCold: "Flow at −10 °C", atWarm: "at +5 °C", costs: "Heating costs",
     why: "Why?",
     reasons: {
       too_cold: "The rooms are below your desired temperatures.",
       too_warm: "The rooms are above your desired temperatures.",
       step_limited: "The change is limited to one safe step.",
-      max_flow: "Note: at −10 °C the new curve reaches the maximum flow temperature.",
+      max_flow: "Limited: the maximum flow temperature allows no more at −10 °C.",
       extrapolated: "Estimated for very cold days – more precise after frosty nights.",
       outdoor_range_small: "So far only nights at similar outdoor temperatures – therefore a parallel shift only. Whether the curve needs to be steeper or flatter shows after colder nights.",
       distribution: "Rooms differ in both directions – see “Check the distribution”.",
@@ -154,12 +160,12 @@ const TXT = {
     now: "Outdoor {t} °C · flow target {v} °C",
     set: "set", measured: "measured", before: "before the change", whatIf: "What if", maxFlow: "max. flow",
     whatIfIdle: "Move the sliders: the dashed line shows what a change would do – your heating is not changed.",
-    whatIfText: "What if: flow at −10 °C {c} K, at +5 °C {w} K, electricity ≈ {p} %{eur}. Preview only.",
-    whatIfEur: " (≈ {d} €/day, ≈ {m} €/month with weather like the last 7 days)",
-    perMonth: "≈ {m} €/month",
+    whatIfText: "What if: flow at −10 °C {c} K, at +5 °C {w} K, heating costs ≈ {p} %{eur}. Preview only.",
+    whatIfEur: " (≈ {d}/day, ≈ {m}/month with weather like the last 7 days)",
+    perMonth: "≈ {m}/month",
     kosten: "Energy & costs", now2: "Now", today: "Today", costToday: "Costs today", avgPrice: "Avg. price 7 days",
-    nowSub: "{p} €/h", gridShare: "Grid share lately {g} %", gridRest: " · rest PV/battery", heatDhw: "Heating {h} · hot water {w}", until: "until {t}",
-    fixedPerDay: "+ {f} € fixed costs/day", perKwh: "per kWh after PV/battery share", noPrice: "Choose an electricity price in the settings to see costs.",
+    nowSub: "{p}/h", gridShare: "Grid share lately {g} %", gridRest: " · rest PV/battery", heatDhw: "Heating {h} · hot water {w}", until: "until {t}",
+    fixedPerDay: "+ {f} fixed costs/day", perKwh: "per kWh after PV/battery share", noPrice: "Choose a price in the settings to see costs.",
     costsFrom: "Costs are booked hourly since {d} – a later price change does not alter them.",
     reset: "Reset",
     noModel: "Choose the heating curve type in the integration's settings to use the sliders.",
@@ -214,7 +220,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const fill = (s, o) => s.replace(/\{(\w+)\}/g, (_, k) => o[k] ?? "");
 
 const CSS = `
-:host{display:block;--comfort:#f5c94a;--hot:#ef6c00;--warm:#f4511e;--amber:#ffb74d;--cool:#1e88e5;--ok:#2e9d5b;--bg:var(--primary-background-color);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color);--mute:var(--secondary-text-color);--line:var(--divider-color,#ddd);background:var(--bg);color:var(--ink);min-height:100vh;font-family:var(--paper-font-body1_-_font-family,Roboto,sans-serif)}
+:host{display:block;--comfort:#f5c94a;--hot:#ef6c00;--warm:#f4511e;--amber:#ffb74d;--cool:#1e88e5;--ok:#2e9d5b;--bg:var(--primary-background-color);--card:var(--card-background-color,#fff);--ink:var(--primary-text-color);--mute:var(--secondary-text-color);--line:var(--divider-color,#ddd);color:var(--ink);min-height:100vh;font-family:var(--ha-font-family-body,Roboto,sans-serif)}
 *{box-sizing:border-box;min-width:0}
 .bar{display:flex;align-items:center;gap:8px;height:var(--header-height,56px);padding:0 8px;border-bottom:1px solid var(--line);background:var(--app-header-background-color,var(--card));color:var(--app-header-text-color,var(--ink))}
 .bar .t{font-size:20px;font-weight:500;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -288,7 +294,7 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this._data = null;
-    this._idx = 0;
+    this._id = null;
     this._what = null;
     this._msg = "";
     this._tab = "overview";
@@ -301,27 +307,44 @@ class HeatCurveAdvisorPanel extends HTMLElement {
   set hass(h) {
     const first = !this._hass;
     this._hass = h;
-    if (first) { this._load(); this._timer = setInterval(() => this._load(), 300000); }
+    if (first) this._load();
     else if (this._tab === "overview") this._renderLive();
   }
   set narrow(n) { this._narrow = n; }
+  connectedCallback() {
+    clearInterval(this._timer);
+    this._timer = setInterval(() => { if (this._hass) this._load(true); }, 300000);
+    if (this._hass && this._data) this._load(true); // shown again after a while
+  }
   disconnectedCallback() { clearInterval(this._timer); this._ro?.disconnect(); }
   get t() { return TXT[(this._hass?.language || "en").startsWith("de") ? "de" : "en"]; }
   num(v, d = 1) { return v == null ? "–" : Number(v).toLocaleString(this._hass?.language || "en", { minimumFractionDigits: d, maximumFractionDigits: d }); }
-  async _load() {
+  // `background`: not asked for by the user, so never redraw a form being edited.
+  async _load(background = false) {
     try { this._data = await this._hass.callWS({ type: "heat_curve_advisor/data" }); }
     catch (e) { this._data = { entries: [], error: String(e?.message || e) }; }
+    if (background && this._tab === "settings" && this._view && this.e?.entry_id === this._view.entryId) return;
     this._what = null;
     this._sig = null;
     this._render();
   }
-  get e() { return this._data?.entries?.[this._idx]; }
-  state(id) { const s = id && this._hass.states[id]; const v = s ? parseFloat(s.state) : NaN; return Number.isFinite(v) ? v : null; }
+  get e() { const x = this._data?.entries || []; return x.find((y) => y.entry_id === this._id) || x[0]; }
+  state(id) {
+    const s = id && this._hass.states[id];
+    const v = s ? parseFloat(s.state) : NaN;
+    if (!Number.isFinite(v)) return null;
+    return s.attributes?.unit_of_measurement === "°F" ? (v - 32) * 5 / 9 : v; // the page works in °C
+  }
+  money(v, d = 2) {
+    const currency = this.e?.costs?.currency || "EUR";
+    try { return Number(v).toLocaleString(this._hass?.language || "en", { style: "currency", currency, minimumFractionDigits: d, maximumFractionDigits: d }); }
+    catch (_) { return `${this.num(v, d)} ${currency}`; }
+  }
 
   _render() {
     const t = this.t, e = this.e;
     const entries = this._data?.entries || [];
-    const sel = entries.length > 1 ? `<select id="pick">${entries.map((x, i) => `<option value="${i}" ${i === this._idx ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>` : "";
+    const sel = entries.length > 1 ? `<select id="pick">${entries.map((x) => `<option value="${esc(x.entry_id)}" ${x === e ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>` : "";
     const admin = !!this._hass.user?.is_admin;
     if (!admin) this._tab = "overview";
     const tabs = admin && e ? `<div class="tabs" role="tablist"><button role="tab" id="tabO" aria-selected="${this._tab === "overview"}">${esc(t.tabOverview)}</button><button role="tab" id="tabS" aria-selected="${this._tab === "settings"}">${esc(t.tabSettings)}</button></div>` : "";
@@ -333,18 +356,20 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     if (mb) { mb.hass = this._hass; mb.narrow = this._narrow; }
     this.shadowRoot.getElementById("refresh").onclick = () => this._load();
     const pick = this.shadowRoot.getElementById("pick");
-    if (pick) pick.onchange = (ev) => { this._idx = +ev.target.value; this._what = null; this._render(); };
+    if (pick) pick.onchange = (ev) => { this._id = ev.target.value; this._what = null; this._render(); };
     const tO = this.shadowRoot.getElementById("tabO"), tS = this.shadowRoot.getElementById("tabS");
     if (tO) tO.onclick = () => { this._tab = "overview"; this._sig = null; this._render(); };
     if (tS) tS.onclick = () => { this._tab = "settings"; this._render(); };
     if (!e) return;
     if (this._tab === "settings") {
       this._ro?.disconnect();
-      const view = new HcaSettings(this.shadowRoot.getElementById("sx"), this._hass, e.entry_id, () => this._load());
+      const view = new HcaSettings(this.shadowRoot.getElementById("sx"), this._hass, e.entry_id, () => this._load(true));
+      this._view = view;
       view.status = e.mode;
       view.load().catch((err) => { this.shadowRoot.getElementById("sx").textContent = String(err?.message || err); });
       return;
     }
+    this._view = null;
     this._bind(e);
   }
 
@@ -398,7 +423,8 @@ class HeatCurveAdvisorPanel extends HTMLElement {
         ${b ? `<p>${esc(fill(t.sure, { h: this.num(b.heat_loss, 2), l: this.num(b.load_m10) }))}</p>` : ""}`;
     }
     const dist = this._dist(r);
-    if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(t.observingText)}</p>`;
+    if (r.status === "observing") return `<span class="tag wait">${esc(t.observing)}</span><h2>${esc(t.observing)}</h2><p>${esc(r.reasons?.includes("pending_change") ? t.pendingText : t.observingText)}</p>`;
+    if (r.status === "flow_limit") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.flowLimit)}</h2><p>${esc(t.flowLimitText)}</p>${dist}`;
     if (r.status === "ok") return `<span class="tag ok">${esc(t.rec)}</span><h2>${esc(t.ok)}</h2><p>${esc(dist ? t.okTextDist : t.okText)}</p>${dist}`;
     if (r.status === "room_level") return `<span class="tag">${esc(t.rec)}</span><h2>${esc(t.roomLevel)}</h2><p>${esc(fill(t.roomText, { r: r.room }))}</p>${dist}`;
     const keys = Object.keys(e.curve.params || {}).filter((k) => (e.curve.free || []).some((f) => f.key === k));
@@ -418,14 +444,14 @@ class HeatCurveAdvisorPanel extends HTMLElement {
       ${this._msg ? `<div class="toast">${esc(this._msg)}</div>` : ""}`;
   }
 
-  // € per day for a change of `pct` percent of the heating energy (null without data)
+  // Costs per day for a change of `pct` percent of the heating energy (null without data)
   _eurPerDay(e, pct) {
     const c = e.costs || {};
     const price = c.eur_per_kwh_7d ?? (c.price_now != null ? c.price_now * (c.share_last_hour ?? 1) : null);
     if (price == null || !c.heating_per_day) return null;
-    return c.heating_per_day * price * pct / 100;
+    return c.heating_per_day * (c.energy_per_unit ?? 1) * price * pct / 100;
   }
-  _eur(v) { return (v > 0 ? "+" : "") + this.num(v, 2); }
+  _eur(v) { return (v > 0 ? "+" : "") + this.money(v, 2); }
   _costK(e) { const f = e.efficiency; return f?.cost_per_k ? f.cost_per_k * 100 : (f?.rule_cost_per_k ?? 0.025) * 100; }
   _costNote(e) { return fill(e.efficiency?.cost_per_k ? this.t.costOwn : this.t.costRule, { p: this.num(this._costK(e), 1) }); }
 
@@ -543,18 +569,19 @@ class HeatCurveAdvisorPanel extends HTMLElement {
     const st = c.power_entity && this._hass.states[c.power_entity];
     let kw = st ? parseFloat(st.state) : NaN;
     if (Number.isFinite(kw) && (st.attributes.unit_of_measurement || "W") === "W") kw /= 1000;
-    const price = c.price_entity ? this.state(c.price_entity) ?? c.price_now : c.price_now;
+    const live = c.price_entity ? this.state(c.price_entity) : null;
+    const price = live != null ? live * (c.price_factor ?? 1) : c.price_now;
     const share = c.share_last_hour ?? 1;
     const unit = c.unit || "";
     const tiles = [];
-    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null ? fill(t.nowSub, { p: this.num(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) + (share < 0.995 ? t.gridRest : "") : "") : ""]);
+    if (Number.isFinite(kw)) tiles.push([`${this.num(kw, 2)} kW`, t.now2, price != null ? fill(t.nowSub, { p: this.money(kw * price * share, 2) }) + (c.share_last_hour != null ? " · " + fill(t.gridShare, { g: this.num(share * 100, 0) }) + (share < 0.995 ? t.gridRest : "") : "") : ""]);
     const h = c.today_heating, w = c.today_dhw;
     if (h != null || w != null) tiles.push([`${this.num((h || 0) + (w || 0), 1)} ${unit}`, t.today, fill(t.heatDhw, { h: this.num(h ?? 0, 1), w: this.num(w ?? 0, 1) })]);
     if (c.configured) {
       const until = c.today_until ? new Date(c.today_until).toLocaleTimeString(this._hass.language, { hour: "2-digit", minute: "2-digit" }) : null;
-      const fixed = c.fixed_month ? fill(t.fixedPerDay, { f: this.num(c.fixed_month / 30.4, 2) }) : "";
-      tiles.push([`${this.num(c.today_cost ?? 0, 2)} €`, t.costToday, [until ? fill(t.until, { t: until }) : "", fixed].filter(Boolean).join(" · ")]);
-      if (c.eur_per_kwh_7d != null) tiles.push([`${this.num(c.eur_per_kwh_7d * 100, 1)} ct`, t.avgPrice, t.perKwh]);
+      const fixed = c.fixed_month ? fill(t.fixedPerDay, { f: this.money(c.fixed_month / 30.4, 2) }) : "";
+      tiles.push([this.money(c.today_cost ?? 0, 2), t.costToday, [until ? fill(t.until, { t: until }) : "", fixed].filter(Boolean).join(" · ")]);
+      if (c.eur_per_kwh_7d != null) tiles.push([c.currency === "EUR" ? `${this.num(c.eur_per_kwh_7d * 100, 1)} ct` : this.money(c.eur_per_kwh_7d, 3), t.avgPrice, c.share_last_hour != null ? t.perKwh : ""]);
     }
     box.innerHTML = tiles.map(([v, l, sub]) => `<div class="fg"><b>${esc(v)}</b><span>${esc(l)}</span>${sub ? `<span class="mute">${esc(sub)}</span>` : ""}</div>`).join("");
     if (note) note.textContent = !c.configured ? t.noPrice : c.costs_from ? fill(t.costsFrom, { d: new Date(c.costs_from).toLocaleDateString(this._hass.language) }) : "";

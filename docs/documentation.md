@@ -50,7 +50,7 @@ Heating curve models: Bosch/Buderus (design, foot point, offset), Viessmann (slo
 | 2 | Heat source, emitters | Decides efficiency figures, cost rules of thumb, usual spread and hints. |
 | 2 | Design outdoor temperature | Coldest outdoor temperature the house is designed for (heat load report). |
 | 2 | Flow target / flow / return | Flow target is required; flow and return enable spread and return checks. |
-| 2 | Max. flow temperature | Upper limit of your system; recommendations never exceed it. |
+| 2 | Max. flow temperature | Upper limit of your system; recommendations never exceed it. If it is not enough, the result is "Maximum flow reached". |
 | 2 | Heating curve type | Model used to translate recommendations into your controller's terms. |
 | 3 | Curve parameters | Current values; optionally the entities that hold them (changes are then detected automatically). |
 | 4 | Energy and status | Heat/electricity meters, status entities that disturb the analysis (hot water, defrost …), compressor/burner on/off, sun sensor, fuel meter, price source, fixed costs, PV share. |
@@ -77,6 +77,13 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 - Costs are booked per **finished hour** with the price valid in that hour and stored; a later price or supplier change never changes the past.
 - The sidebar page refreshes every 5 minutes; live values (now, room temperatures) update immediately.
 
+## Virtual room sensor: what happens when writing
+
+- A value is written at most every 5 minutes and only if the controller does not have it yet. If the target entity shows something else (e.g. after the controller restarted), it is written again.
+- The **stop value** is written when you switch writing off, when fewer than two rooms report, when the integration reloads or Home Assistant stops. If that fails, it is repeated every 5 minutes, also after a restart. Until then there is a message under Repairs.
+- An unavailable target entity counts as a failure, not as written.
+- At least two rooms from the room list are required.
+
 ## Entities
 
 | Entity | Description |
@@ -84,7 +91,7 @@ Everything can be changed on the sidebar page **Heat Curve Advisor → Settings*
 | Heat loss (kW/K), heating limit, heat load at −10/−15/−20 °C | Building model (−15/−20 disabled by default) |
 | Curve slope, flow at 0 °C, max. flow reached at | Measured heating curve |
 | Bottleneck room | Room with the largest shortfall when it gets cold |
-| Recommendation | `ok`, `change`, `room_level`, `observing`, `insufficient_data`; attributes with old/new parameters, cost impact, reasons, rooms too cool/warm |
+| Recommendation | `ok`, `change`, `room_level`, `flow_limit`, `observing`, `insufficient_data`; attributes with old/new parameters, cost impact, reasons, rooms too cool/warm |
 | COP at 0 °C, seasonal efficiency, spread, hot water share, starts per day, hours with low return | Efficiency (only those that fit the heat source are created) |
 | Heating costs today, energy today | Costs and energy of the finished hours today |
 | Original settings saved, data hours | Diagnostics |
@@ -122,8 +129,15 @@ stat_types: [change]
 period: day
 ```
 
+## Prices and units
+
+- Price entities may be per kWh, Wh, MWh, MJ or GJ, or per m³, litre or kg, in the currency or in cents. Other units (e.g. €/month) are refused.
+- If the price sensor fails, the last known price is used.
+- With several tariffs in the Energy dashboard each hour is weighted by the import of the meters.
+
 ## Known limitations
 
+- The page and the parameters work in °C, even if Home Assistant is set to °F; sensors and entities in °F are converted.
 - Recommendations are only as good as the room sensors: sensors near heat sources, in the sun or next to a wood stove distort the result (mark such rooms as "extra heat").
 - With nights at similar outdoor temperatures only a parallel shift can be judged; steeper/flatter needs colder nights.
 - Hybrid systems (heat pump + boiler) are not evaluated separately yet.
@@ -142,6 +156,7 @@ period: day
 | Hint "spread low" although everything is fine | The usual band depends on heat source and emitters – check both settings. Single hints can be ignored under Repairs. |
 | Sidebar page empty after an update | Reload the page or close and reopen the app. |
 | Repair "write failed" (virtual sensor) | The controller entity was not reachable; automatic mode keeps trying, the switch stops it. |
+| "Observing" although you confirmed nothing | The curve is currently set differently from the analysed data. After 12 hours the new value counts as a change. |
 
 Diagnostics: *Settings → Devices & services → Heat Curve Advisor → ⋮ → Download diagnostics* (anonymised).
 

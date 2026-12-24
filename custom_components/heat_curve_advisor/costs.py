@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 import logging
+import math
 from typing import Any
 
 from homeassistant.components.recorder import get_instance, history
@@ -18,8 +19,9 @@ from homeassistant.components.recorder.statistics import (
     async_add_external_statistics,
     statistics_during_period,
 )
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -27,11 +29,15 @@ from .analysis.costs import (
     HOUR,
     CostHour,
     average,
+    blend_prices,
     cost_hours,
+    energy_meters,
     floor_hour,
     grid_share,
     hourly_prices,
+    parse_price,
     price_at,
+    price_unit,
 )
 from .analysis.data import HourRecord
 from .analysis.sources import FUEL_SOURCES, HEAT_PUMPS
@@ -54,53 +60,30 @@ KEEP_HOURS = 24 * 40
 MAX_CATCH_UP = timedelta(days=7)
 
 
-async def energy_dashboard_prices(hass: HomeAssistant) -> dict[str, Any]:
-    """Price and meters from the Energy dashboard (grid import, solar, battery).
+# Resource of the Energy dashboard that a heat source is paid with. Oil,
+# pellets and wood do not exist there.
+RESOURCES = {
+    "air_hp": "electricity",
+    "ground_hp": "electricity",
+    "condensing": "gas",
+    "boiler": "gas",
+    "district": "heat",
+}
 
-    Returns {"entity": id|None, "number": float|None, "import": [...],
-    "export": [...], "solar": [...], "battery_out": [...], "battery_in": [...]}.
-    """
-    out: dict[str, Any] = {
-        "entity": None,
-        "number": None,
-        "import": [],
-        "export": [],
-        "solar": [],
-        "battery_out": [],
-        "battery_in": [],
-    }
+
+async def energy_dashboard(hass: HomeAssistant, heat_source: str = "air_hp") -> dict[str, Any]:
+    """Tariffs and meters from the Energy dashboard (see `energy_meters`)."""
     try:
-        from homeassistant.components.energy.data import (
-            async_get_manager,
-        )
+        from homeassistant.components.energy.data import async_get_manager
 
         manager = await async_get_manager(hass)
     except Exception:  # energy not set up: no defaults
-        return out
+        return energy_meters({})
     data = manager.data or {}
-    for src in data.get("energy_sources", []):
-        kind = src.get("type")
-        if kind == "grid":
-            # current format: one import/export pair; legacy: flow_from/flow_to lists
-            flows_from = src.get("flow_from") or [src]
-            flows_to = src.get("flow_to") or [src]
-            for f in flows_from:
-                if f.get("stat_energy_from"):
-                    out["import"].append(f["stat_energy_from"])
-                if out["entity"] is None and out["number"] is None:
-                    out["entity"] = f.get("entity_energy_price")
-                    out["number"] = f.get("number_energy_price")
-            for f in flows_to:
-                if f.get("stat_energy_to"):
-                    out["export"].append(f["stat_energy_to"])
-        elif kind == "solar" and src.get("stat_energy_from"):
-            out["solar"].append(src["stat_energy_from"])
-        elif kind == "battery":
-            if src.get("stat_energy_from"):
-                out["battery_out"].append(src["stat_energy_from"])
-            if src.get("stat_energy_to"):
-                out["battery_in"].append(src["stat_energy_to"])
-    return out
+    if data and "sources" not in data and "energy_sources" not in data:
+        _LOGGER.warning("Unknown format of the Energy dashboard settings: no prices are read")
+    resource = RESOURCES.get(heat_source)
+    return energy_meters(dict(data), resource) if resource else energy_meters({})
 
 
 class CostTracker:
@@ -121,6 +104,11 @@ class CostTracker:
         self.price_now: float | None = None
         self.source: str = "none"  # energy | entity | fixed | none
         self.price_entity: str | None = None
+        self.price_factor = 1.0  # price_entity's unit -> currency per kWh/unit
+        # Last seen unit per price entity (missing while it is not loaded).
+        self.price_units: dict[str, str | None] = {}
+        # Booked energy per meter unit (fuel priced per kWh but metered in m³ ...).
+        self.energy_per_unit = 1.0
 
     @property
     def statistic_id(self) -> str:
@@ -133,19 +121,30 @@ class CostTracker:
         self.hours = data.get("hours", {})
         self.price_log = data.get("price_log", [])
         self.costs_from = data.get("costs_from")
+        self.price_units = data.get("price_units", {})
+        # Before 0.9 a price of "nan" could get in: drop such hours.
+        bad = [k for k, v in self.hours.items() if not all(map(math.isfinite, v))]
+        for key in bad:
+            del self.hours[key]
         self.last_sum = float(data.get("last_sum", 0.0))
+        if not math.isfinite(self.last_sum):
+            self.last_sum = sum(i.cost for i in self._items())
 
     async def _async_save(self) -> None:
         keep = sorted(self.hours)[-KEEP_HOURS:]
         self.hours = {k: self.hours[k] for k in keep}
-        await self._store.async_save(
-            {
-                "hours": self.hours,
-                "price_log": self.price_log[-100:],
-                "costs_from": self.costs_from,
-                "last_sum": self.last_sum,
-            }
-        )
+        try:
+            await self._store.async_save(
+                {
+                    "hours": self.hours,
+                    "price_log": self.price_log[-100:],
+                    "costs_from": self.costs_from,
+                    "last_sum": self.last_sum,
+                    "price_units": self.price_units,
+                }
+            )
+        except HomeAssistantError as err:  # kept in memory, saved with the next hour
+            _LOGGER.error("Could not store the costs: %s", err)
 
     async def async_remove(self) -> None:
         """Delete the stored costs (on removal of the entry)."""
@@ -153,19 +152,29 @@ class CostTracker:
 
     # --- price ------------------------------------------------------------
 
-    async def _resolve_price(self, conf: dict[str, Any]) -> tuple[str | None, float | None]:
-        """(price entity, fixed price) of the chosen price source."""
+    async def _resolve_tariffs(self, conf: dict[str, Any]) -> list[dict[str, Any]]:
+        """Tariffs ({"meter", "entity", "number"}) of the chosen price source."""
         choice = conf.get(CONF_PRICE_SOURCE, "energy")
         self.source = choice
-        if choice == "entity":
-            return conf.get(CONF_PRICE_ENTITY), None
-        if choice == "fixed":
-            value = conf.get(CONF_PRICE_FIXED)
-            return None, float(value) if value is not None else None
+        if choice == "entity" and conf.get(CONF_PRICE_ENTITY):
+            return [{"meter": None, "entity": conf[CONF_PRICE_ENTITY], "number": None}]
+        if choice == "fixed" and conf.get(CONF_PRICE_FIXED) is not None:
+            return [{"meter": None, "entity": None, "number": float(conf[CONF_PRICE_FIXED])}]
         if choice == "energy":
-            prefs = await energy_dashboard_prices(self.hass)
-            return prefs["entity"], prefs["number"]
-        return None, None
+            return (await energy_dashboard(self.hass, conf.get(CONF_HEAT_SOURCE, "air_hp")))[
+                "tariffs"
+            ]
+        return []
+
+    def _unit(self, entity_id: str) -> tuple[float, bool | None] | None:
+        """Factor and basis of a price entity; None: unknown or no price per amount."""
+        state = self.hass.states.get(entity_id)
+        unit = state.attributes.get("unit_of_measurement") if state else None
+        if state is not None and (unit is not None or state.state != STATE_UNAVAILABLE):
+            self.price_units[entity_id] = unit
+        elif entity_id not in self.price_units:
+            return None  # not loaded yet: book later, with the right unit
+        return price_unit(self.price_units[entity_id])
 
     def _log_fixed(self, value: float, now: datetime) -> None:
         """Remember a fixed price from now on (the past keeps its price)."""
@@ -179,7 +188,9 @@ class CostTracker:
             valid_from = floor_hour(now)
         self.price_log.append([valid_from.isoformat(), value])
 
-    async def _entity_prices(self, entity_id: str, start: datetime, end: datetime):
+    async def _entity_prices(
+        self, entity_id: str, start: datetime, end: datetime, factor: float
+    ) -> dict[datetime, float]:
         hist = await get_instance(self.hass).async_add_executor_job(
             lambda: history.get_significant_states(
                 self.hass,
@@ -191,42 +202,81 @@ class CostTracker:
                 include_start_time_state=True,
             )
         )
-        timeline: list[tuple[datetime, float | None]] = []
-        for st in hist.get(entity_id, []):
-            if st.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
-                timeline.append((st.last_changed, None))
-                continue
-            try:
-                timeline.append((st.last_changed, float(st.state)))
-            except ValueError:
-                timeline.append((st.last_changed, None))
-        return hourly_prices(timeline, start, end)
+        timeline = [
+            (st.last_changed, None if (p := parse_price(st.state)) is None else p * factor)
+            for st in hist.get(entity_id, [])
+        ]
+        # The sensor was away the whole time: the price of the last booked hour.
+        booked = [v[1] for k, v in sorted(self.hours.items()) if k < start.isoformat()]
+        return hourly_prices(timeline, start, end, booked[-1] if booked else None)
 
-    # --- grid share -------------------------------------------------------
+    async def _prices(
+        self,
+        tariffs: list[dict[str, Any]],
+        start: datetime,
+        end: datetime,
+    ) -> dict[datetime, float]:
+        """Price per hour: one tariff, or several weighted by their import."""
+        per_tariff = []
+        for tariff in tariffs:
+            if tariff["entity"]:
+                factor, _ = self._unit(tariff["entity"]) or (1.0, None)
+                prices = await self._entity_prices(tariff["entity"], start, end, factor)
+            else:
+                log = [(dt_util.parse_datetime(f), float(p)) for f, p in self.price_log]
+                prices = {}
+                hour = start
+                while hour < end:
+                    price = (
+                        price_at([x for x in log if x[0]], hour)
+                        if len(tariffs) == 1
+                        else tariff["number"]
+                    )
+                    if price is not None:
+                        prices[hour] = price
+                    hour += HOUR
+            per_tariff.append((tariff["meter"], prices))
+        if len(per_tariff) == 1:
+            return per_tariff[0][1]
+        imports = await self._changes({m for m, _ in per_tariff if m}, start, end)
+        return blend_prices([(prices, imports.get(m, {})) for m, prices in per_tariff])
 
-    async def _shares(self, start: datetime, end: datetime) -> dict[datetime, float]:
-        prefs = await energy_dashboard_prices(self.hass)
-        ids = {k: prefs[k] for k in ("import", "export", "solar", "battery_out", "battery_in")}
-        all_ids = {i for v in ids.values() for i in v}
-        if not prefs["import"]:
+    async def _changes(
+        self, ids: set[str], start: datetime, end: datetime
+    ) -> dict[str, dict[datetime, float]]:
+        """Hourly consumption of meters (kWh; a meter reset counts as 0)."""
+        if not ids:
             return {}
         stats = await get_instance(self.hass).async_add_executor_job(
             statistics_during_period,
             self.hass,
             start,
             end,
-            all_ids,
+            ids,
             "hour",
             {"energy": "kWh"},
             {"change"},
         )
-        per: dict[str, dict[datetime, float]] = {k: {} for k in ids}
-        for key, id_list in ids.items():
-            for sid in id_list:
-                for row in stats.get(sid, []):
-                    ts = row["start"]
-                    hour = ts if isinstance(ts, datetime) else dt_util.utc_from_timestamp(ts)
-                    value = max(0.0, float(row.get("change") or 0.0))
+        out: dict[str, dict[datetime, float]] = {}
+        for sid, rows in stats.items():
+            for row in rows:
+                ts = row["start"]
+                hour = ts if isinstance(ts, datetime) else dt_util.utc_from_timestamp(ts)
+                out.setdefault(sid, {})[hour] = max(0.0, float(row.get("change") or 0.0))
+        return out
+
+    # --- grid share -------------------------------------------------------
+
+    async def _shares(self, start: datetime, end: datetime) -> dict[datetime, float]:
+        meters = await energy_dashboard(self.hass)
+        if not meters["import"]:
+            return {}
+        keys = ("import", "export", "solar", "battery_out", "battery_in")
+        changes = await self._changes({m for k in keys for m in meters[k]}, start, end)
+        per: dict[str, dict[datetime, float]] = {k: {} for k in keys}
+        for key in keys:
+            for meter in meters[key]:
+                for hour, value in changes.get(meter, {}).items():
                     per[key][hour] = per[key].get(hour, 0.0) + value
         out: dict[datetime, float] = {}
         for hour, imported in per["import"].items():
@@ -245,7 +295,10 @@ class CostTracker:
 
     @staticmethod
     def _energy(rec: HourRecord, source: str, fuel_factor: float) -> float | None:
-        """Paid energy of the heat source in one hour (kWh, or fuel units)."""
+        """Paid energy of the heat source in one hour (kWh, or fuel units).
+
+        `fuel_factor` 1 gives the kWh of the fuel (for prices per kWh).
+        """
         if source in HEAT_PUMPS:
             vals = [v for v in (rec.elec_heating, rec.elec_dhw) if v is not None]
         elif source in FUEL_SOURCES:
@@ -262,13 +315,26 @@ class CostTracker:
         """Add the finished hours that have no costs yet."""
         source = conf.get(CONF_HEAT_SOURCE, "air_hp")
         now = dt_util.utcnow()
-        entity, fixed = await self._resolve_price(conf)
+        tariffs = await self._resolve_tariffs(conf)
+        entity = tariffs[0]["entity"] if len(tariffs) == 1 else None
         self.price_entity = entity
-        if fixed is not None:
-            self._log_fixed(fixed, now)
-        self.price_now = self._current_price(entity, fixed)
-        if entity is None and fixed is None:
+        use_share = source in HEAT_PUMPS and conf.get(CONF_PV_SHARE, True)
+        if not use_share:
+            self.last_share = None
+        self.price_now = None
+        if not tariffs:
             return
+        units = [self._unit(t["entity"]) if t["entity"] else (1.0, None) for t in tariffs]
+        if any(u is None for u in units):
+            return  # a price entity is not loaded yet or is no price per kWh/unit
+        self.price_factor, per_energy = units[0]  # type: ignore[misc]
+        if len(tariffs) == 1 and tariffs[0]["number"] is not None:
+            self._log_fixed(tariffs[0]["number"], now)
+        self.energy_per_unit = 1.0
+        if source in FUEL_SOURCES and per_energy:
+            self.energy_per_unit = fuel_factor
+            fuel_factor = 1.0  # price per kWh: use the energy content, not m³ or kg
+        self.price_now = self._current_price(tariffs)
         if self.costs_from is None:
             start_today = dt_util.as_utc(dt_util.start_of_local_day(dt_util.as_local(now)))
             self.costs_from = start_today.isoformat()
@@ -279,7 +345,8 @@ class CostTracker:
             start = max(start, last + HOUR)
         start = max(start, end - MAX_CATCH_UP)
         if start >= end:
-            await self._update_share(end)
+            if use_share:
+                await self._update_share(end)
             return
         energy = {
             rec.start: kwh
@@ -287,18 +354,8 @@ class CostTracker:
             if start <= rec.start < end
             and (kwh := self._energy(rec, source, fuel_factor)) is not None
         }
-        if entity:
-            prices = await self._entity_prices(entity, start, end)
-        else:
-            log = [(dt_util.parse_datetime(f), float(p)) for f, p in self.price_log]
-            prices = {
-                h: p for h in energy if (p := price_at([x for x in log if x[0]], h)) is not None
-            }
-        shares = (
-            await self._shares(start, end)
-            if source in HEAT_PUMPS and conf.get(CONF_PV_SHARE, True)
-            else {}
-        )
+        prices = await self._prices(tariffs, start, end)
+        shares = await self._shares(start, end) if use_share else {}
         new = cost_hours(energy, prices, shares)
         if shares:
             self.last_share = shares[max(shares)]
@@ -317,20 +374,26 @@ class CostTracker:
         if shares:
             self.last_share = shares[max(shares)]
 
-    def _current_price(self, entity: str | None, fixed: float | None) -> float | None:
-        if entity:
-            state = self.hass.states.get(entity)
-            try:
-                return float(state.state) if state else None
-            except ValueError:
-                return None
-        return fixed
+    def _current_price(self, tariffs: list[dict[str, Any]]) -> float | None:
+        """Price now; with several tariffs their mean (the live tariff is not known)."""
+        prices = []
+        for tariff in tariffs:
+            if not tariff["entity"]:
+                prices.append(tariff["number"])
+                continue
+            state = self.hass.states.get(tariff["entity"])
+            price = parse_price(state.state) if state else None
+            unit = self._unit(tariff["entity"])
+            if price is not None and unit is not None:
+                prices.append(price * unit[0])
+        return average(prices)
 
     def _write_statistics(self, rows: list[dict[str, Any]]) -> None:
         metadata = {
             "mean_type": StatisticMeanType.NONE,
             "has_sum": True,
-            "name": f"{self.title} – Heizkosten",
+            "name": f"{self.title} – "
+            + ("Heizkosten" if self.hass.config.language == "de" else "heating costs"),
             "source": DOMAIN,
             "statistic_id": self.statistic_id,
             "unit_class": None,
@@ -360,14 +423,17 @@ class CostTracker:
         week = [i for i in items if i.start >= week_start]
         week_kwh = sum(i.kwh for i in week)
         week_cost = sum(i.cost for i in week)
-        days = len({dt_util.as_local(i.start).date() for i in week}) or None
+        # by hours: a rolling week touches 8 calendar days
+        days = len(week) / 24 if len(week) >= 24 else None
         fixed = conf.get(CONF_FIXED_COSTS)
         return {
             "configured": self.source != "none"
             and (self.price_now is not None or bool(self.hours)),
             "source": self.source,
             "price_entity": self.price_entity,
+            "price_factor": self.price_factor,
             "price_now": self.price_now,
+            "energy_per_unit": self.energy_per_unit,
             "share_last_hour": self.last_share,
             "currency": self.hass.config.currency,
             "today_kwh": round(sum(i.kwh for i in todays), 2),

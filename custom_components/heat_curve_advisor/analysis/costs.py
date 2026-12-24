@@ -11,6 +11,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 import itertools
+import math
+from typing import Any
 
 HOUR = timedelta(hours=1)
 
@@ -21,16 +23,19 @@ def floor_hour(ts: datetime) -> datetime:
 
 
 def hourly_prices(
-    timeline: list[tuple[datetime, float | None]], start: datetime, end: datetime
+    timeline: list[tuple[datetime, float | None]],
+    start: datetime,
+    end: datetime,
+    previous: float | None = None,
 ) -> dict[datetime, float]:
     """Time-weighted mean price of each full hour in [start, end).
 
     `timeline` holds (time, price) changes in order; None means unknown.
-    An hour without any known price is left out.
+    An hour without any known price gets the last known one (`previous`: the
+    price before `start`), so an outage of the price sensor loses no hours.
+    Only hours before the first known price are left out.
     """
     out: dict[datetime, float] = {}
-    if not timeline:
-        return out
     events = [*timeline, (end, None)]
     hour = floor_hour(start)
     while hour < end:
@@ -44,9 +49,129 @@ def hourly_prices(
                 secs = (b - a).total_seconds()
                 total += price * secs
                 weight += secs
+                previous_in_hour = price
         if weight > 0:
             out[hour] = total / weight
+            previous = previous_in_hour
+        elif previous is not None:
+            out[hour] = previous
         hour = nxt
+    return out
+
+
+# Subunits of common currencies: 100 of them are one unit.
+_CENTS = {"ct", "c", "¢", "cent", "cents", "p", "pence", "öre", "øre", "ore", "gr", "rp", "rp."}
+_ENERGY = {"wh": 1000.0, "kwh": 1.0, "mwh": 0.001, "mj": 3.6, "gj": 0.0036}
+_FUEL_UNITS = {"m³", "m3", "l", "kg"}
+
+
+def price_unit(unit: str | None) -> tuple[float, bool | None] | None:
+    """(factor to currency per kWh or fuel unit, is it per energy?) of a price unit.
+
+    "EUR/kWh" -> (1, True), "ct/kWh" -> (0.01, True), "EUR/MWh" -> (0.001, True),
+    "EUR/m³" -> (1, False). Without a "/" (e.g. a number helper) the value is
+    taken as it is: (1, None). Returns None if the unit is no price per amount.
+    """
+    text = str(unit or "").strip().lower()
+    money, slash, amount = text.partition("/")
+    money, amount = money.strip(), amount.strip()
+    factor = 0.01 if money in _CENTS else 1.0
+    if not slash:
+        return factor, None
+    if amount in _ENERGY:
+        return factor * _ENERGY[amount], True
+    if amount in _FUEL_UNITS:
+        return factor, False
+    return None
+
+
+def parse_price(state: object) -> float | None:
+    """A finite number, else None ("nan" would spoil the sum for good)."""
+    try:
+        value = float(state)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) else None
+
+
+def blend_prices(
+    tariffs: list[tuple[dict[datetime, float], dict[datetime, float]]],
+) -> dict[datetime, float]:
+    """Price per hour with several import meters (e.g. day and night tariff).
+
+    Each tariff is (prices, imported energy) per hour; weighted by import. In
+    hours without any import the tariffs count equally.
+    """
+    out: dict[datetime, float] = {}
+    for hour in sorted({h for prices, _ in tariffs for h in prices}):
+        known = [(p[hour], imp.get(hour, 0.0)) for p, imp in tariffs if hour in p]
+        total = sum(w for _, w in known)
+        if total > 0:
+            out[hour] = sum(p * w for p, w in known) / total
+        else:
+            out[hour] = sum(p for p, _ in known) / len(known)
+    return out
+
+
+# Source types before storage version 2 of the Energy dashboard (HA < 2027.1).
+_LEGACY_TYPES = {
+    "grid": ("electricity", "meter"),
+    "solar": ("electricity", "production"),
+    "battery": ("electricity", "storage"),
+    "gas": ("gas", "meter"),
+    "heat": ("heat", "meter"),
+}
+
+
+def energy_sources(data: dict[str, Any], resource: str) -> list[tuple[str, dict[str, Any]]]:
+    """(kind, source) of one resource in the Energy dashboard preferences.
+
+    Kinds: meter, production (solar), storage (battery). Reads the format of
+    Home Assistant 2027.1 ("sources" with resource and type) and the one
+    before ("energy_sources" with types like grid, solar, battery, gas).
+    """
+    if "sources" in data:
+        found = [((src.get("resource"), src.get("type")), src) for src in data["sources"]]
+    else:
+        found = [(_LEGACY_TYPES.get(s.get("type")), s) for s in data.get("energy_sources", [])]
+    return [(str(key[1]), src) for key, src in found if key is not None and key[0] == resource]
+
+
+def energy_meters(data: dict[str, Any], resource: str = "electricity") -> dict[str, Any]:
+    """Tariffs and meters of one resource from the Energy preferences.
+
+    "tariffs": [{"meter", "entity", "number"}] of the import meters that have
+    a price; "import"/"export"/"solar"/"battery_out"/"battery_in": meters.
+    """
+    out: dict[str, Any] = {
+        k: [] for k in ("tariffs", "import", "export", "solar", "battery_out", "battery_in")
+    }
+
+    def add(key: str, src: dict[str, Any], *fields: str) -> None:
+        out[key] += [src[f] for f in fields if src.get(f) and src[f] not in out[key]]
+
+    for kind, src in energy_sources(data, resource):
+        if kind == "meter":
+            # one import/export pair; old format: flow_from/flow_to lists
+            for flow in src.get("flow_from") or [src]:
+                add("import", flow, "stat_energy_from")
+                entity, number = flow.get("entity_energy_price"), flow.get("number_energy_price")
+                if entity or number is not None:
+                    out["tariffs"].append(
+                        {"meter": flow.get("stat_energy_from"), "entity": entity, "number": number}
+                    )
+            for flow in src.get("flow_to") or [src]:
+                add("export", flow, "stat_energy_to")
+        elif kind == "production":
+            add("solar", src, "stat_energy_from")
+        elif kind == "storage":
+            # measured in total or, since 2026.12, per direction
+            if src.get("stat_energy_from") or src.get("stat_energy_to"):
+                add("battery_out", src, "stat_energy_from")
+                add("battery_in", src, "stat_energy_to")
+            else:
+                add("battery_out", src, "stat_energy_to_home", "stat_energy_to_grid")
+                add("battery_in", src, "stat_energy_from_grid", "stat_energy_from_solar")
     return out
 
 

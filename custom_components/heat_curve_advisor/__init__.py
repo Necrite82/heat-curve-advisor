@@ -16,6 +16,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    CONF_FLOW_TARGET,
     CONF_MAX_VALID_ROOM,
     CONF_VIRTUAL_ACCEPT,
     CONF_VIRTUAL_ROOMS,
@@ -27,7 +28,8 @@ from .const import (
 )
 from .coordinator import HeatCurveConfigEntry, HeatCurveCoordinator
 from .panel import async_remove_panel_if_unused, async_setup_panel
-from .virtual import VirtualRoomManager
+from .settings import circuit_taken
+from .virtual import VirtualRoomManager, virtual_store
 
 PLATFORMS: list[Platform] = [Platform.BUTTON, Platform.SENSOR, Platform.SWITCH]
 # What the virtual room sensor did at the last unload (per entry).
@@ -68,24 +70,35 @@ PARAM_NAMES = {
 
 async def async_setup_entry(hass: HomeAssistant, entry: HeatCurveConfigEntry) -> bool:
     """Set up from a config entry."""
+    # The flow target identifies the circuit; it may have been changed since.
+    circuit = (entry.options or entry.data).get(CONF_FLOW_TARGET)
+    if circuit and circuit != entry.unique_id and not circuit_taken(hass, entry, circuit):
+        hass.config_entries.async_update_entry(entry, unique_id=circuit)
     coordinator = HeatCurveCoordinator(hass, entry)
     await coordinator.async_load()
     await coordinator.async_config_entry_first_refresh()
 
     conf = coordinator.conf
     coordinator.virtual = None
-    if conf.get(CONF_VIRTUAL_ROOMS):
-        write = bool(conf.get(CONF_VIRTUAL_WRITE) and conf.get(CONF_VIRTUAL_ACCEPT))
+    # Also without rooms: a stop value from before may still be owed.
+    stored = await virtual_store(hass, entry.entry_id).async_load()
+    if conf.get(CONF_VIRTUAL_ROOMS) or (stored or {}).get("active"):
+        write = bool(
+            conf.get(CONF_VIRTUAL_ROOMS)
+            and conf.get(CONF_VIRTUAL_WRITE)
+            and conf.get(CONF_VIRTUAL_ACCEPT)
+        )
         manager = VirtualRoomManager(
             hass,
             entry.entry_id,
-            conf[CONF_VIRTUAL_ROOMS],
+            conf.get(CONF_VIRTUAL_ROOMS, []),
             float(conf.get(CONF_MAX_VALID_ROOM, 24.0)),
             conf.get(CONF_VIRTUAL_TARGET) if write else None,
             conf.get(CONF_VIRTUAL_STOP_VALUE),
+            stored,
         )
         coordinator.virtual = manager
-        manager.async_start()
+        await manager.async_start()
 
     entry.runtime_data = coordinator
     # Costs are booked per finished hour: refresh shortly after each full hour.
@@ -128,6 +141,13 @@ async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
     integration's own storage is only removed once that file exists.
     """
     shutdown = hass.data.get(SHUTDOWN_KEY, {}).pop(entry.entry_id, None) or {}
+    if not shutdown:
+        # Not loaded before the deletion: a value of ours may still be active.
+        stored = await virtual_store(hass, entry.entry_id).async_load() or {}
+        if active := stored.get("active"):
+            state = hass.states.get(active["target"])
+            shutdown = {**active, "active": True, "last_written": state.state if state else None}
+    await virtual_store(hass, entry.entry_id).async_remove()
     registry = ir.async_get(hass)
     for domain, issue_id in list(registry.issues):
         if domain == DOMAIN and entry.entry_id in issue_id:
@@ -199,6 +219,17 @@ def _removal_message(
             else "Automatic mode was still on, so the configured stop value "
             f"({shutdown['stop_written']}) was written once to `{target}`. "
             "Nothing else was changed."
+        )
+    elif shutdown.get("stop_value") is not None:
+        changed = (
+            f"Achtung: Der eingestellte Wert beim Stoppen ({shutdown['stop_value']}) konnte "
+            f"nicht in `{target}` geschrieben werden. Dort gilt weiter der letzte Wert "
+            f"({shutdown.get('last_written')}) – bitte am Regler prüfen. "
+            "Sonst wurde nichts geändert."
+            if de
+            else f"Attention: the configured stop value ({shutdown['stop_value']}) could not be "
+            f"written to `{target}`. The last value ({shutdown.get('last_written')}) is still "
+            "active there – please check your controller. Nothing else was changed."
         )
     else:
         changed = (

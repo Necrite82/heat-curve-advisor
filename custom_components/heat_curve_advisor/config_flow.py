@@ -19,7 +19,7 @@ from homeassistant.helpers import (
 )
 import voluptuous as vol
 
-from .analysis.curves import MODELS
+from .analysis.curves import MODELS, curve_error
 from .analysis.sources import HEAT_SOURCES
 from .analysis.suggest import EntityInfo, is_clear, suggest, suggest_rooms
 from .const import (
@@ -76,6 +76,7 @@ from .const import (
     EMITTERS,
     PRICE_SOURCES,
 )
+from .settings import circuit_taken, virtual_error
 
 # Fields of the circuit and the energy step (cleared when left empty).
 CIRCUIT_KEYS = [
@@ -383,7 +384,8 @@ class _FlowBase:
 
     # --- input handling ------------------------------------------------
 
-    def _store_curve(self, user_input: dict[str, Any]) -> None:
+    def _store_curve(self, user_input: dict[str, Any]) -> dict[str, str]:
+        """Store the curve; returns errors (a curve that cannot exist)."""
         model = self._data[CONF_CURVE_MODEL]
         adjustable, fixed = CURVE_FIELDS[model]
         self._data[CONF_CURVE_PARAMS] = {
@@ -392,6 +394,8 @@ class _FlowBase:
         self._data[CONF_CURVE_ENTITIES] = {
             k: user_input[f"{k}_entity"] for k in adjustable if user_input.get(f"{k}_entity")
         }
+        impossible = curve_error(model, self._data[CONF_CURVE_PARAMS])
+        return {impossible: "curve_impossible"} if impossible else {}
 
     def _start_rooms(self, selected: list[str]) -> None:
         old = self._data.get(CONF_ROOMS, {})
@@ -473,10 +477,14 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
 
     async def async_step_curve(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 3: current heating curve parameters."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._store_curve(user_input)
-            return await self.async_step_energy()
-        return self.async_show_form(step_id="curve", data_schema=self._schema_curve())
+            errors = self._store_curve(user_input)
+            if not errors:
+                return await self.async_step_energy()
+        return self.async_show_form(
+            step_id="curve", data_schema=self._schema_curve(), errors=errors
+        )
 
     async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Step 4: energy meters and status entities."""
@@ -520,18 +528,22 @@ class HeatCurveAdvisorConfigFlow(_FlowBase, ConfigFlow, domain=DOMAIN):
         """Change the core sensors of the heating circuit without removing the entry."""
         entry = self._get_reconfigure_entry()
         if not self._data:
-            self._data = {**entry.data, **entry.options}
-            self._init_suggestions()
+            # Options replace the setup data entirely: a field cleared there
+            # must not come back, not even as a suggestion.
+            self._data = dict(entry.options or entry.data)
         errors: dict[str, str] = {}
         if user_input is not None:
             self._clean(user_input, RECONFIGURE_KEYS)
             errors = self._check_statistics(
                 [CONF_OUTDOOR, CONF_OUTDOOR_DAMPED, CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN]
             )
+            if circuit_taken(self.hass, entry, self._data.get(CONF_FLOW_TARGET, "")):
+                errors[CONF_FLOW_TARGET] = "already_used"
             if not errors:
+                # The update listener reloads the entry.
                 if entry.options:
-                    return self.async_update_reload_and_abort(entry, options=self._data)
-                return self.async_update_reload_and_abort(entry, data=self._data)
+                    return self.async_update_and_abort(entry, options=self._data)
+                return self.async_update_and_abort(entry, data=self._data)
         general = self._schema_general().schema
         circuit = {
             k: v for k, v in self._schema_circuit().schema.items() if str(k) != CONF_CURVE_MODEL
@@ -560,12 +572,12 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self._restore_result: tuple[str, str] = ("-", "-")
         self._restore_plan: list[Any] = []
         self._removing = False
+        self._virtual_errors: dict[str, str] = {}
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Main menu."""
         if not self._data:
-            self._data = {**self.config_entry.data, **self.config_entry.options}
-            self._init_suggestions()
+            self._data = dict(self.config_entry.options or self.config_entry.data)
         menu = ["general", "circuit"]
         if self._data.get(CONF_CURVE_MODEL, "none") != "none":
             menu.append("curve")
@@ -604,6 +616,8 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 CIRCUIT_KEYS,
             )
             errors = self._check_statistics([CONF_FLOW_TARGET, CONF_FLOW_ACTUAL, CONF_RETURN])
+            if circuit_taken(self.hass, self.config_entry, self._data.get(CONF_FLOW_TARGET, "")):
+                errors[CONF_FLOW_TARGET] = "already_used"
             if not errors:
                 if self._data[CONF_CURVE_MODEL] != "none":
                     return await self.async_step_curve()
@@ -617,10 +631,14 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
 
     async def async_step_curve(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Heating curve parameters."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            self._store_curve(user_input)
-            return await self.async_step_init()
-        return self.async_show_form(step_id="curve", data_schema=self._schema_curve())
+            errors = self._store_curve(user_input)
+            if not errors:
+                return await self.async_step_init()
+        return self.async_show_form(
+            step_id="curve", data_schema=self._schema_curve(), errors=errors
+        )
 
     async def async_step_energy(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Energy meters."""
@@ -660,10 +678,14 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Analysis window and filters."""
+        errors: dict[str, str] = {}
         if user_input is not None:
             self._data.update({k: v for k, v in user_input.items() if k != CONF_DATA_FROM})
             self._clean(user_input, [CONF_DATA_FROM])
-            return await self.async_step_init()
+            if self._data[CONF_NIGHT_START] == self._data[CONF_NIGHT_END]:
+                errors[CONF_NIGHT_END] = "same_night"
+            else:
+                return await self.async_step_init()
         schema = vol.Schema(
             {
                 _opt(CONF_DATA_FROM, self._data.get(CONF_DATA_FROM)): selector.DateTimeSelector(),
@@ -685,19 +707,29 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 ): selector.BooleanSelector(),
             }
         )
-        return self.async_show_form(step_id="advanced", data_schema=schema)
+        return self.async_show_form(step_id="advanced", data_schema=schema, errors=errors)
 
     async def async_step_virtual(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Virtual room sensor; writing needs explicit risk acceptance."""
-        errors: dict[str, str] = {}
+        errors, self._virtual_errors = self._virtual_errors, {}
         if user_input is not None:
+            errors = {}
             write = user_input.get(CONF_VIRTUAL_WRITE, False)
             if write and not user_input.get(CONF_VIRTUAL_ACCEPT):
                 errors[CONF_VIRTUAL_ACCEPT] = "accept_required"
             elif write and not user_input.get(CONF_VIRTUAL_TARGET):
                 errors[CONF_VIRTUAL_TARGET] = "target_required"
+            elif problem := virtual_error(
+                self.hass,
+                user_input.get(CONF_VIRTUAL_ROOMS, []),
+                list(self._data.get(CONF_ROOMS, {})),
+                write,
+                user_input.get(CONF_VIRTUAL_TARGET),
+                user_input.get(CONF_VIRTUAL_STOP_VALUE),
+            ):
+                errors[problem[0]] = problem[1]
             else:
                 self._clean(
                     user_input, [CONF_VIRTUAL_ROOMS, CONF_VIRTUAL_TARGET, CONF_VIRTUAL_STOP_VALUE]
@@ -705,9 +737,14 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
                 self._data[CONF_VIRTUAL_WRITE] = write
                 self._data[CONF_VIRTUAL_ACCEPT] = bool(user_input.get(CONF_VIRTUAL_ACCEPT))
                 return await self.async_step_init()
+        analysed_rooms = selector.EntitySelector(
+            selector.EntitySelectorConfig(
+                include_entities=list(self._data.get(CONF_ROOMS, {})), multiple=True
+            )
+        )
         schema = vol.Schema(
             {
-                _opt(CONF_VIRTUAL_ROOMS, self._data.get(CONF_VIRTUAL_ROOMS)): ROOM_SENSORS,
+                _opt(CONF_VIRTUAL_ROOMS, self._data.get(CONF_VIRTUAL_ROOMS)): analysed_rooms,
                 vol.Required(
                     CONF_VIRTUAL_WRITE, default=self._data.get(CONF_VIRTUAL_WRITE, False)
                 ): selector.BooleanSelector(),
@@ -858,4 +895,16 @@ class HeatCurveAdvisorOptionsFlow(_FlowBase, OptionsFlow):
 
     async def async_step_finish(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         """Save everything."""
+        problem = virtual_error(
+            self.hass,
+            self._data.get(CONF_VIRTUAL_ROOMS, []),
+            list(self._data.get(CONF_ROOMS, {})),
+            bool(self._data.get(CONF_VIRTUAL_WRITE)),
+            None,
+            None,
+        )
+        if problem:
+            # A room used by the virtual sensor was removed meanwhile.
+            self._virtual_errors = {problem[0]: problem[1]}
+            return await self.async_step_virtual()
         return self.async_create_entry(data=self._data)

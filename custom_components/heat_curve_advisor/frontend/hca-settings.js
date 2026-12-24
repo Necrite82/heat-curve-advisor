@@ -50,11 +50,11 @@ const T = {
     fuel_factor: "kWh je Einheit (optional)", fuel_factor_h: "Leer = automatisch: Gas 10 kWh/m³, Öl 10 kWh/l, Pellets 4,8 kWh/kg. Genauer Gas-Wert steht auf der Gasrechnung.",
     fuel_efficiency: "Nutzungsgrad (optional)", fuel_efficiency_h: "Leer = Faustwert: Brennwert 0,95, ohne Brennwert 0,85, Pellets/Holz 0,85.",
     source_temp: "Soletemperatur (optional)", source_temp_h: "Nur Sole/Wasser-Wärmepumpe: Sole-Eintritt. Damit werden die Kosten je Grad aus deiner eigenen Arbeitszahl berechnet.",
-    costs_h4: "Kosten", power: "Aktuelle Leistung (optional)", power_h: "Elektrische Leistung der Wärmepumpe jetzt (W oder kW), für „Jetzt: kW und €/h“.",
+    costs_h4: "Kosten", power: "Aktuelle Leistung (optional)", power_h: "Elektrische Leistung der Wärmepumpe jetzt (W oder kW), für „Jetzt: kW und Kosten je Stunde“.",
     price_source: "Strompreis", price_source_h: "Nur der Arbeitspreis je kWh, ohne Grundpreis.", ep_entity: "Im Energie-Dashboard: {e}.", ep_number: "Im Energie-Dashboard: {n} je kWh.", ep_none: "Im Energie-Dashboard ist kein Preis hinterlegt.",
     price_sources: { energy: "Wie im Energie-Dashboard", entity: "Eigene Entität", fixed: "Fester Wert", none: "Keine Kosten anzeigen" },
     price_entity: "Preis-Entität", price_entity_h: "Preis je kWh (bei Kesseln je m³, Liter oder kg), z. B. Tibber, Octopus oder ein eigener Sensor.",
-    price_fixed: "Fester Preis", price_fixed_h: "In € je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Eine Änderung gilt ab jetzt – bereits berechnete Stunden behalten ihren Preis.",
+    price_fixed: "Fester Preis", price_fixed_h: "In deiner Währung je kWh (bei Kesseln je m³, Liter oder kg), z. B. 0,3074. Eine Änderung gilt ab jetzt – bereits berechnete Stunden behalten ihren Preis.",
     fixed_costs: "Feste Kosten pro Monat (optional)", fixed_costs_h: "Grundpreis oder Zählergebühr, falls die Heizung einen eigenen Zähler hat. Wird getrennt angezeigt, nie im kWh-Preis.",
     pv_share: "Strom aus PV und Akku kostenlos rechnen", pv_share_h: "Nutzt Netzbezug, PV und Akku aus dem Energie-Dashboard: Nur der Anteil aus dem Netz kostet Geld.",
     s_rooms: "5 · Räume",
@@ -91,10 +91,11 @@ const T = {
     rm_warning: "⚠️ Damit werden Werte in deine Heizungsregelung geschrieben. Prüfe danach deine Heizung. Auf eigenes Risiko und ohne Gewähr; geschrieben wird nur, was hier steht – hat sich ein Wert inzwischen geändert, wird er übersprungen.",
     rm_skipped: "Nicht möglich:", rm_confirm: "Ja, diese Werte in meine Heizungsregelung schreiben (auf eigenes Risiko)",
     rm_apply: "Jetzt zurücksetzen", rm_back: "Zurück",
+    rm_stop_failed: "Die Automatik konnte nicht sauber gestoppt werden. Bitte den Wert am Regler prüfen – siehe Einstellungen → Reparaturen.",
     rm_written: "Zurückgeschrieben:", rm_failed: "Nicht geschrieben:",
     rm_done: "Fertig. Zum Entfernen: Einstellungen → Geräte & Dienste → Heat Curve Advisor → ⋮ → Löschen. Beim Löschen speichert die Integration deine Ausgangswerte zusätzlich als Datei im Konfigurationsordner und zeigt sie in einer Benachrichtigung – an der Heizung ändert das Löschen selbst nichts.",
     rm_open: "Zur Integrationsseite (dort „Löschen“)",
-    err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", accept_required: "Bitte den Warnhinweis bestätigen" },
+    err: { required: "Pflichtfeld", unknown_entity: "Entität nicht gefunden", wrong_type: "Falscher Entitätstyp", not_a_number: "Keine Zahl", out_of_range: "Außerhalb des erlaubten Bereichs", invalid: "Ungültig", already_used: "Dieser Heizkreis wird schon in einem anderen Eintrag ausgewertet", price_unit: "Diese Einheit ist kein Preis je kWh, m³, Liter oder kg", same_night: "Beginn und Ende der Nacht dürfen nicht gleich sein", not_in_rooms: "Ein gewählter Raum steht nicht in der Raumliste", two_rooms: "Zum Schreiben mindestens zwei Räume wählen", stop_out_of_range: "Die Ziel-Entität erlaubt diesen Wert nicht", accept_required: "Bitte den Warnhinweis bestätigen" },
   },
   en: {
     intro: "Everything the advisor needs for its analysis, with explanations. Changes are stored only with “Save” – the integration then restarts with the new values. Your heating is not changed (except: automatic mode, see below).",
@@ -136,7 +137,7 @@ const T = {
     fuel_factor: "kWh per unit (optional)", fuel_factor_h: "Empty = automatic: gas 10 kWh/m³, oil 10 kWh/l, pellets 4.8 kWh/kg. The exact gas value is on your gas bill.",
     fuel_efficiency: "Seasonal efficiency (optional)", fuel_efficiency_h: "Empty = rule of thumb: condensing 0.95, non-condensing 0.85, pellets/wood 0.85.",
     source_temp: "Brine temperature (optional)", source_temp_h: "Ground source heat pumps only: brine entering the heat pump. Used for the cost per degree from your own COP.",
-    costs_h4: "Costs", power: "Current power (optional)", power_h: "Electrical power of the heat pump right now (W or kW), for “Now: kW and €/h”.",
+    costs_h4: "Costs", power: "Current power (optional)", power_h: "Electrical power of the heat pump right now (W or kW), for “Now: kW and costs per hour”.",
     price_source: "Electricity price", price_source_h: "Energy price per kWh only, without standing charge.", ep_entity: "In the Energy dashboard: {e}.", ep_number: "In the Energy dashboard: {n} per kWh.", ep_none: "No price is set in the Energy dashboard.",
     price_sources: { energy: "As in the Energy dashboard", entity: "Own entity", fixed: "Fixed value", none: "Do not show costs" },
     price_entity: "Price entity", price_entity_h: "Price per kWh (boilers: per m³, litre or kg), e.g. Tibber, Octopus or your own sensor.",
@@ -169,10 +170,11 @@ const T = {
     rm_warning: "⚠️ This writes values into your heating controller. Check your heating afterwards. At your own risk and without warranty; only what is listed here is written – a value that changed meanwhile is skipped.",
     rm_skipped: "Not possible:", rm_confirm: "Yes, write these values to my heating controller (at my own risk)",
     rm_apply: "Restore now", rm_back: "Back",
+    rm_stop_failed: "Automatic mode could not be stopped cleanly. Please check the value on your controller – see Settings → Repairs.",
     rm_written: "Written back:", rm_failed: "Not written:",
     rm_done: "Done. To remove: Settings → Devices & services → Heat Curve Advisor → ⋮ → Delete. On deletion the integration also saves your original settings as a file in the configuration folder and lists them in a notification – deleting itself changes nothing on the heating.",
     rm_open: "Open the integration page (then \u201cDelete\u201d)",
-    err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", accept_required: "Please confirm the warning" },
+    err: { required: "Required", unknown_entity: "Entity not found", wrong_type: "Wrong entity type", not_a_number: "Not a number", out_of_range: "Out of range", invalid: "Invalid", already_used: "Another entry already analyses this circuit", price_unit: "This unit is not a price per kWh, m³, litre or kg", same_night: "Start and end of the night must differ", not_in_rooms: "A selected room is not in the room list", two_rooms: "Choose at least two rooms for writing", stop_out_of_range: "The target entity does not allow this value", accept_required: "Please confirm the warning" },
   },
 };
 
@@ -359,13 +361,20 @@ export class HcaSettings {
     }
     const res = r.result;
     return `${res ? `${res.done.length ? `<p>${esc(t.rm_written)}</p>${list(res.done, (a) => `<li>${esc(a.entity_id)} → <b>${esc(a.baseline)}</b></li>`)}` : ""}${Object.keys({ ...res.skipped, ...res.failed }).length ? `<p class="h">${esc(t.rm_failed)}</p>${list(Object.entries({ ...res.skipped, ...res.failed }), ([k, v]) => `<li>${esc(k)}: ${esc(v)}</li>`)}` : ""}` : ""}
-      <p>${esc(t.rm_done)}</p><a class="btn" href="/config/integrations/integration/heat_curve_advisor">${esc(t.rm_open)}</a>`;
+      ${this.stopFailed ? `<div class="warn">${esc(t.rm_stop_failed)}</div>` : ""}<p>${esc(t.rm_done)}</p><a class="btn" href="/config/integrations/integration/heat_curve_advisor">${esc(t.rm_open)}</a>`;
   }
 
   bindRemove() {
     const h = this.host, box = h.querySelector("#rm");
     const show = () => { box.innerHTML = this.removeView(); this.bindRemove(); };
-    const stop = () => this.hass.callWS({ type: "heat_curve_advisor/stop_automatic", entry_id: this.entryId }).catch(() => {});
+    const stop = () => this.hass.callWS({ type: "heat_curve_advisor/stop_automatic", entry_id: this.entryId }).then((res) => {
+      // The server switched it off: a later "Save" must not switch it on again.
+      for (const c of [this.cfg.config, this.draft]) if (c.virtual_write) c.virtual_write = false;
+      const cb = h.querySelector('[data-k="virtual_write"]');
+      if (cb) cb.checked = false;
+      if (this.status) this.status.writing = false;
+      this.stopFailed = !res.stopped;
+    }).catch(() => { this.stopFailed = true; });
     const q = (id) => box.querySelector(id);
     if (q("#rmRestore")) q("#rmRestore").onclick = async () => {
       await stop();
@@ -425,7 +434,7 @@ export class HcaSettings {
     h.querySelector("#save").onclick = async () => {
       const res = await this.hass.callWS({ type: "heat_curve_advisor/update", entry_id: this.entryId, config: this.draft });
       this.errors = res.errors || {};
-      if (res.saved) { this.msg = t.saved; this.render(); setTimeout(() => this.onSaved?.(), 3000); }
+      if (res.saved) { this.cfg.config = clone(this.draft); this.msg = t.saved; this.render(); setTimeout(() => this.onSaved?.(), 3000); }
       else { this.msg = t.errorsFound; this.render(); h.querySelector(".has-err, .err")?.scrollIntoView({ behavior: "smooth", block: "center" }); }
     };
   }

@@ -8,8 +8,8 @@ from __future__ import annotations
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.const import STATE_OFF, EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.const import STATE_ON, EntityCategory
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
@@ -43,10 +43,21 @@ class VirtualWriteSwitch(HeatCurveEntity, SwitchEntity, RestoreEntity):
         self._manager = coordinator.virtual
 
     async def async_added_to_hass(self) -> None:
-        """Restore; defaults to on right after the user enabled it."""
+        """Restore the position; on right after the user enabled it."""
         await super().async_added_to_hass()
+        self.async_on_remove(self._manager.add_listener(self._handle_manager))
         last = await self.async_get_last_state()
-        self._manager.write_enabled = not (last and last.state == STATE_OFF)
+        await self._manager.async_restore_enabled(None if last is None else last.state == STATE_ON)
+
+    @callback
+    def _handle_manager(self) -> None:
+        """Also stopped from elsewhere (settings page, guided removal)."""
+        self.async_write_ha_state()
+
+    @property
+    def available(self) -> bool:
+        """The switch must always work, also when the analysis has a problem."""
+        return True
 
     @property
     def is_on(self) -> bool:

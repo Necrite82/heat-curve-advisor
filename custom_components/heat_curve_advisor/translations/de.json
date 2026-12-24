@@ -79,7 +79,16 @@
           "vl_cold": "Vorlauf am kalten Punkt einer Zwei-Punkt-Kurve.",
           "vl_warm": "Vorlauf am warmen Punkt einer Zwei-Punkt-Kurve.",
           "t_cold": "Außentemperatur des kalten Punkts.",
-          "t_warm": "Außentemperatur des warmen Punkts."
+          "t_warm": "Außentemperatur des warmen Punkts.",
+          "design_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "footpoint_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "offset_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "slope_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "level_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "room_set_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "curve_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "vl_cold_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "vl_warm_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein."
         }
       },
       "energy": {
@@ -129,6 +138,9 @@
         "description": "Wähle die Temperaturfühler der beheizten Räume. Vorschläge sind vorausgewählt – entferne unbeheizte Räume (Garage, Keller, Windfang), Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen. Nimm kalibrierte Fühler, falls vorhanden.",
         "data": {
           "rooms": "Raum-Temperatursensoren"
+        },
+        "data_description": {
+          "rooms": "Räume, die ausgewertet werden. Am besten Wohnräume mit gut platziertem Fühler, nicht direkt am Heizkörper."
         }
       },
       "room": {
@@ -173,7 +185,9 @@
     },
     "error": {
       "no_statistics": "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt). Ohne Statistik kann nichts ausgewertet werden – wähle einen Sensor mit Statistik oder ergänze die state_class.",
-      "unknown_entity": "Diese Entität gibt es nicht (mehr)."
+      "unknown_entity": "Diese Entität gibt es nicht (mehr).",
+      "already_used": "Dieser Heizkreis (dieses Vorlauf-Soll) wird schon in einem anderen Eintrag ausgewertet.",
+      "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, die Auslegungs-Außentemperatur höchstens bei 10 °C."
     },
     "abort": {
       "already_configured": "Für diesen Heizkreis (dieses Vorlauf-Soll) gibt es schon einen Heizkurven-Assistenten.",
@@ -272,7 +286,16 @@
           "vl_cold": "Vorlauf am kalten Punkt einer Zwei-Punkt-Kurve.",
           "vl_warm": "Vorlauf am warmen Punkt einer Zwei-Punkt-Kurve.",
           "t_cold": "Außentemperatur des kalten Punkts.",
-          "t_warm": "Außentemperatur des warmen Punkts."
+          "t_warm": "Außentemperatur des warmen Punkts.",
+          "design_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "footpoint_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "offset_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "slope_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "level_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "room_set_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "curve_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "vl_cold_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein.",
+          "vl_warm_entity": "Optional: Entität, aus der der aktuelle Wert gelesen wird. Änderungen werden dann von selbst erkannt. Die Integration schreibt hier nichts hinein."
         }
       },
       "energy": {
@@ -322,7 +345,10 @@
         "data": {
           "rooms": "Raum-Temperatursensoren"
         },
-        "description": "Wähle die Temperaturfühler der beheizten Räume. Vorschläge sind vorausgewählt – entferne unbeheizte Räume (Garage, Keller, Windfang), Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen. Nimm kalibrierte Fühler, falls vorhanden."
+        "description": "Wähle die Temperaturfühler der beheizten Räume. Vorschläge sind vorausgewählt – entferne unbeheizte Räume (Garage, Keller, Windfang), Fühler an Wärmequellen (Backofen, Kaminofen, Sonnenfenster) und Geräte-Innentemperaturen. Nimm kalibrierte Fühler, falls vorhanden.",
+        "data_description": {
+          "rooms": "Räume, die ausgewertet werden. Am besten Wohnräume mit gut platziertem Fühler, nicht direkt am Heizkörper."
+        }
       },
       "room": {
         "title": "Raum: {room}",
@@ -349,7 +375,11 @@
         },
         "data_description": {
           "data_from": "Ältere Daten werden für Kurve und Räume nicht verwendet, z. B. Daten von vor dem Abschalten einer Nachtabsenkung oder vor einer Kurvenänderung.",
-          "advice_repairs": "Zum Beispiel „Raum wird bei Frost zu kalt“ oder „Spreizung niedrig“. Einzelne Hinweise kannst du unter Reparaturen ignorieren. Es wird nie etwas verändert."
+          "advice_repairs": "Zum Beispiel „Raum wird bei Frost zu kalt“ oder „Spreizung niedrig“. Einzelne Hinweise kannst du unter Reparaturen ignorieren. Es wird nie etwas verändert.",
+          "lookback_days": "Wie viele Tage zurück ausgewertet wird. Mehr Tage heißt mehr verschiedene Außentemperaturen.",
+          "night_start": "Räume werden nur nachts bewertet, ohne Sonne und Alltag.",
+          "night_end": "Ende der Nacht. Darf nicht gleich dem Beginn sein.",
+          "max_valid_room": "Höhere Raumwerte gelten als Störung (z. B. Kaminofen) und zählen nicht."
         }
       },
       "virtual": {
@@ -365,7 +395,9 @@
         "data_description": {
           "virtual_stop_value": "Wird einmal geschrieben, wenn das Schreiben ausgeschaltet wird oder wegen fehlender Raumdaten stoppt, damit der Regler nicht mit einem eingefrorenen Wert weiterregelt. Beispiel EMS-ESP: −1 schaltet den Fernfühler ab – bitte in der Doku deines Reglers prüfen. Leer lassen = nichts schreiben.",
           "virtual_target": "Der Raumtemperatur-Eingang deines Reglers, z. B. die Fernbedienungs-Raumtemperatur bei EMS-ESP.",
-          "virtual_rooms": "Median dieser Räume; Werte über der Grenze oder mehr als 2 K über dem Median werden verworfen."
+          "virtual_rooms": "Median dieser Räume; Werte über der Grenze oder mehr als 2 K über dem Median werden verworfen.",
+          "virtual_write": "Schreibt die virtuelle Raumtemperatur alle 5 Minuten bei Änderung in die Ziel-Entität. Braucht mindestens zwei Räume.",
+          "virtual_accept_risk": "Ohne diese Bestätigung wird nichts geschrieben."
         }
       },
       "baseline": {
@@ -374,6 +406,10 @@
         "data": {
           "renew": "Aktuelle Einstellungen als neue Ausgangswerte speichern",
           "confirm": "Ja, die gespeicherten Ausgangswerte ersetzen"
+        },
+        "data_description": {
+          "renew": "Ersetzt die gesicherten Werte durch die jetzigen. Die alten sind dann weg.",
+          "confirm": "Nötig, damit die alten Werte ersetzt werden."
         }
       },
       "restore": {
@@ -381,6 +417,9 @@
         "description": "⚠️ Damit werden die Ausgangswerte vom {ts} (UTC) in deine Heizungsregelung zurückgeschrieben. Auf eigenes Risiko und ohne Gewähr – prüfe danach deine Heizung. Die aktuellen Werte werden vorher gesichert.\n\nWird geändert:\n{changes}\n\nNicht möglich:\n{skipped}",
         "data": {
           "confirm": "Ja, diese Werte in meine Heizungsregelung schreiben"
+        },
+        "data_description": {
+          "confirm": "Erst mit diesem Haken wird geschrieben."
         }
       },
       "restore_result": {
@@ -392,6 +431,9 @@
         "description": "⚠️ Damit werden die Werte von direkt vor der letzten Wiederherstellung ({ts} UTC) in deine Heizungsregelung zurückgeschrieben. Auf eigenes Risiko und ohne Gewähr.\n\nWird geändert:\n{changes}\n\nNicht möglich:\n{skipped}",
         "data": {
           "confirm": "Ja, diese Werte in meine Heizungsregelung schreiben"
+        },
+        "data_description": {
+          "confirm": "Erst mit diesem Haken wird geschrieben."
         }
       },
       "remove": {
@@ -399,6 +441,9 @@
         "description": "Bevor du den Heizkurven-Assistenten löschst: Was soll mit deinen Heizungseinstellungen passieren?\n\n• Zurücksetzen: Die Ausgangswerte von vor der Installation werden nach einer Vorschau und deiner Bestätigung zurückgeschrieben.\n• Beibehalten: An der Heizung wird nichts geändert, z. B. wenn du die optimierte Kurve behalten willst.\n\nEine eingeschaltete Automatik wird in beiden Fällen zuerst ausgeschaltet.",
         "data": {
           "choice": "Heizungseinstellungen"
+        },
+        "data_description": {
+          "choice": "Ob vor dem Entfernen die ursprünglichen Einstellungen zurückgeschrieben werden."
         }
       },
       "remove_done": {
@@ -411,7 +456,13 @@
       "target_required": "Bitte wähle die Ziel-Entität.",
       "confirm_required": "Bitte erst bestätigen.",
       "no_statistics": "Dieser Sensor hat keine Langzeitstatistik (state_class fehlt). Ohne Statistik kann nichts ausgewertet werden – wähle einen Sensor mit Statistik oder ergänze die state_class.",
-      "unknown_entity": "Diese Entität gibt es nicht (mehr)."
+      "unknown_entity": "Diese Entität gibt es nicht (mehr).",
+      "already_used": "Dieser Heizkreis (dieses Vorlauf-Soll) wird schon in einem anderen Eintrag ausgewertet.",
+      "curve_impossible": "Mit diesem Wert ergibt sich keine Kurve: Der warme Punkt muss über dem kalten liegen, die Auslegungs-Außentemperatur höchstens bei 10 °C.",
+      "same_night": "Beginn und Ende der Nacht dürfen nicht gleich sein.",
+      "not_in_rooms": "Ein gewählter Raum wird nicht (mehr) ausgewertet. Bitte nur Räume aus der Raumliste wählen.",
+      "two_rooms": "Zum Schreiben bitte mindestens zwei Räume wählen.",
+      "stop_out_of_range": "Die Ziel-Entität erlaubt diesen Wert nicht."
     },
     "abort": {
       "not_loaded": "Die Integration ist nicht geladen.",
@@ -497,7 +548,8 @@
           "change": "Kurve ändern",
           "room_level": "Einzelnen Raum prüfen",
           "observing": "Beobachtung nach Änderung",
-          "insufficient_data": "Noch zu wenig Daten"
+          "insufficient_data": "Noch zu wenig Daten",
+          "flow_limit": "Max. Vorlauf erreicht"
         }
       },
       "data_hours": {
