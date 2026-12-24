@@ -1727,18 +1727,21 @@ async def test_unknown_curve_type_forgets_its_entities(hass: HomeAssistant) -> N
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
-async def test_value_set_by_hand_before_stopping(hass: HomeAssistant, freezer) -> None:
-    """A manual value is not reported as ours, whether set before or after stopping."""
+async def test_rounded_value_stays_ours(hass: HomeAssistant, freezer) -> None:
+    """A late or rounded answer of the controller does not cancel the later stop value."""
     _states(hass)
     written = _controller(hass)
     entry = await _virtual_entry(hass, virtual_stop_value=None)
     manager = entry.runtime_data.virtual
     await manager._async_tick()
+    ours = written[-1]
     freezer.tick(timedelta(minutes=4))
-    hass.states.async_set("number.remote_temp", "17", LIMITS)
+    hass.states.async_set("number.remote_temp", "21", LIMITS)
     await manager.async_set_write(False)
-    assert manager.active is None and manager.kept_value() is None
-    assert len(written) == 1
+    assert manager.active["kept"] == ours and manager.active["shown"] == 21
+    manager.stop_value = -1.0
+    await manager._async_tick()
+    assert written == [ours, -1] and manager.active is None
     held = {"target": "number.remote_temp", "kept": 20.8, "shown": None}
     assert kept_info(hass, held) is None
     hass.states.async_set("number.remote_temp", "20.8", LIMITS)
@@ -1761,10 +1764,18 @@ async def test_undo_waits_for_an_unavailable_entity(hass: HomeAssistant) -> None
     hass.states.async_set("number.b", "unavailable", limits)
     coordinator.pre_restore = {
         "ts": dt_util.utcnow().isoformat(),
-        "entities": {"number.a": {"state": "60"}, "number.b": {"state": "3"}},
+        "entities": {
+            "number.a": {"state": "60"},
+            "number.b": {"state": "3"},
+            "number.c": {"state": "7"},
+        },
     }
     actions, _ = coordinator.plan_restore("pre_restore")
+    hass.states.async_set("number.c", "5", limits)  # back since the preview
     done, _, _ = await coordinator.async_restore(actions, undo=True)
     assert len(done) == 1
-    assert coordinator.pre_restore["entities"] == {"number.b": {"state": "3"}}
+    assert coordinator.pre_restore["entities"] == {
+        "number.b": {"state": "3"},
+        "number.c": {"state": "7"},
+    }
     assert await hass.config_entries.async_unload(entry.entry_id)

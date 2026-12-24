@@ -67,6 +67,7 @@ const TXT = {
     reasons: {
       too_cold: "Die Räume liegen unter deinen Wunschtemperaturen.",
       too_warm: "Die Räume liegen über deinen Wunschtemperaturen.",
+      slope: "Die Abweichung der Räume ist bei Kälte anders als bei mildem Wetter – das ändert die Neigung.",
       mixed: "Bei Kälte und bei mildem Wetter weichen die Räume in verschiedene Richtungen ab – das ändert die Neigung.",
       step_limited: "Die Änderung ist auf einen sicheren Schritt begrenzt.",
       max_flow: "Begrenzt: Mehr lässt der max. Vorlauf bei −10 °C nicht zu.",
@@ -180,6 +181,7 @@ const TXT = {
     reasons: {
       too_cold: "The rooms are below your desired temperatures.",
       too_warm: "The rooms are above your desired temperatures.",
+      slope: "The rooms are off by a different amount in cold and in mild weather – that calls for another slope.",
       mixed: "In cold and in mild weather the rooms are off in different directions – that calls for another slope.",
       step_limited: "The change is limited to one safe step.",
       max_flow: "Limited: the maximum flow temperature allows no more at −10 °C.",

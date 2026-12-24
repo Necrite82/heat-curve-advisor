@@ -243,11 +243,11 @@ def _controller_text(shutdown: dict[str, Any], de: bool) -> str:
         )
         if kept := shutdown.get("kept"):
             changed += (
-                f" Achtung: In `{kept['target']}` steht noch die letzte virtuelle "
-                f"Raumtemperatur ({kept['value']}) – bitte am Regler zurücksetzen."
+                f" Achtung: In `{kept['target']}` steht vermutlich noch die letzte "
+                f"virtuelle Raumtemperatur ({kept['value']}) – bitte am Regler prüfen."
                 if de
-                else f" Attention: `{kept['target']}` still holds the last virtual room "
-                f"temperature ({kept['value']}) – please reset it on your controller."
+                else f" Attention: `{kept['target']}` probably still holds the last virtual "
+                f"room temperature ({kept['value']}) – please check your controller."
             )
     elif shutdown.get("stop_written") is not None:
         changed = (

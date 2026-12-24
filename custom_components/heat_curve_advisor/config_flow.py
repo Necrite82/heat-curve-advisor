@@ -152,11 +152,11 @@ STOP_FAILED = {
 }
 
 STOP_KEPT = {
-    "de": "\n\n**Achtung:** In `{target}` steht noch die letzte virtuelle Raumtemperatur "
-    "({value}), denn es ist kein Wert beim Stoppen eingestellt. Bitte am Regler selbst "
-    "zurücksetzen.",
-    "en": "\n\n**Attention:** `{target}` still holds the last virtual room temperature "
-    "({value}) because no stop value is set. Please reset it on your controller yourself.",
+    "de": "\n\n**Achtung:** In `{target}` steht vermutlich noch die letzte virtuelle "
+    "Raumtemperatur ({value}), denn es ist kein Wert beim Stoppen eingestellt. Bitte am Regler prüfen "
+    "und zurücksetzen.",
+    "en": "\n\n**Attention:** `{target}` probably still holds the last virtual room temperature "
+    "({value}) because no stop value is set. Please check and reset it on your controller.",
 }
 OBSERVING = {
     "de": "Eine Beobachtungsphase wurde gestartet.",

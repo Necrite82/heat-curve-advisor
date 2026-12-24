@@ -352,12 +352,12 @@ class HeatCurveCoordinator(DataUpdateCoordinator[AnalysisResult]):
         # second try after a partial failure adds to the values saved before.
         now = dt_util.utcnow()
         before = self.pre_restore or {}
-        # Not reachable at the preview of an undo: still to be undone later.
-        waiting = {
-            k
-            for k, reason in (self.plan_restore("pre_restore")[1] if undo else {}).items()
-            if reason in ("unavailable", "missing")
-        }
+        # Not part of this undo, e.g. not reachable: still to be undone later.
+        waiting: set[str] = set()
+        if undo:
+            planned, blocked = self.plan_restore("pre_restore")
+            waiting = {k for k, reason in blocked.items() if reason != "virtual_target"}
+            waiting |= {a.entity_id for a in planned} - ids
         saved_at = dt_util.parse_datetime(str(before.get("ts") or ""))
         recent = saved_at is not None and now - saved_at < timedelta(hours=1)
         self.pre_restore = {

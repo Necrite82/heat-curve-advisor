@@ -73,10 +73,6 @@ WRITE_TIMEOUT = 8
 # only after this time it counts as gone.
 GONE_AFTER = timedelta(days=7)
 
-# A controller may show a written value late or limited: a different value that
-# appears later than this was set by somebody else.
-REACTION = timedelta(minutes=2)
-
 
 def virtual_store(hass: HomeAssistant, entry_id: str) -> Store[dict[str, Any]]:
     """Storage of the write state (switch position, value at the controller)."""
@@ -145,7 +141,6 @@ class VirtualRoomManager:
         self.updated: datetime | None = None  # last report of a plausible room
         self.write_enabled = False
         self.last_written: float | None = None
-        self._written_at: datetime | None = None
         self._store = virtual_store(hass, entry_id)
         self._has_store = stored is not None
         stored = stored or {}
@@ -495,7 +490,6 @@ class VirtualRoomManager:
         if not await self._async_call(target, value):
             return False
         self.last_written = value
-        self._written_at = dt_util.utcnow()
         _LOGGER.debug("Wrote virtual room temperature %s to %s", value, target)
         return True
 
@@ -512,8 +506,6 @@ class VirtualRoomManager:
                 shown = _number(state)
                 kept = shown if self.last_written is None else self.last_written
                 self.active = {**self.active, "kept": kept, "shown": shown}
-                if self._set_by_hand(state):
-                    self.active = None  # nothing of ours is left
                 self.last_written = None
                 await self._async_save()
             self._clear_failure()
@@ -537,17 +529,6 @@ class VirtualRoomManager:
                     await self._async_save()
         released = await self._async_release_owed()
         return ok and released
-
-    def _set_by_hand(self, state: State | None) -> bool:
-        """Another value appeared well after our last write."""
-        return (
-            state is not None
-            and _number(state) is not None
-            and self.last_written is not None
-            and self._written_at is not None
-            and not _holds(state, self.last_written)
-            and state.last_changed > self._written_at + REACTION
-        )
 
     def kept_value(self) -> dict[str, Any] | None:
         """Target that still shows our last value because no stop value is set."""
